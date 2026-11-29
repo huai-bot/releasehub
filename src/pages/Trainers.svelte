@@ -170,7 +170,7 @@
           {#if files.length > 4}<button class="text-button files-more" aria-expanded={showAllFiles} onclick={() => showAllFiles = !showAllFiles}>{showAllFiles ? '收起附件' : `查看全部 ${files.length} 个附件`}<Icon name="chevronDown" size={14} /></button>{/if}
           {#if saveNote}<div class="save-result"><p class="save-feedback" role="status"><Icon name={savedPath ? 'check' : 'info'} size={15} /><span>{saveNote}{savedPath ? ` ${savedPath}` : ''}</span></p>{#if savedPath}<button class="text-button" onclick={() => void reveal()}><Icon name="folder" size={14} />在文件夹中显示</button>{/if}</div>{/if}
         </section>
-        {#if detail.content || detail.summary}<section class="read-section"><h3>官网说明</h3><div class="official-text">{#each (detail.content || detail.summary).split(/\r?\n/) as line}{#if line.trim()}<p class="official-line">{line}</p>{:else}<div class="official-gap" aria-hidden="true"></div>{/if}{/each}</div></section>{/if}
+        {#if detail.content || detail.summary}<section class="read-section"><h3>官网说明</h3><div class="official-text">{#each (detail.content || detail.summary).split(/\r?\n/) as line, idx}{#if idx > 0}{'\n'}{/if}{#if line.trim()}<p class="official-line">{line}</p>{:else}<div class="official-gap" aria-hidden="true"></div>{/if}{/each}</div></section>{/if}
       {/if}
     </article>
   {:else}
