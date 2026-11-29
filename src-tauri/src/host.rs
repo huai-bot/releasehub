@@ -369,7 +369,8 @@ async fn dispatch(webview: tauri::Webview, app: tauri::AppHandle, state: tauri::
             Ok(Value::Null)
         }
         "reader_open" => { crate::reader::trainer::close_active(&app)?; host.feed.open_reader(&app, payload).await },
-        "reader_resize" | "reader_close" | "reader_external" => crate::reader::control(&app, &action, payload),
+        "reader_excerpt" => crate::reader::excerpt(&app, payload).await,
+        "reader_resize" | "reader_close" | "reader_external" | "reader_visible" => crate::reader::control(&app, &action, payload),
         "open_url" => {
             let url = safe_browser_url(object_string(&payload, "url")?)?;
             app.opener().open_url(url, None::<&str>).map_err(|_| "无法打开系统浏览器。")?;
@@ -569,11 +570,31 @@ pub fn run() {
         startup_message("ReleaseHub 需要 Microsoft Edge WebView2 运行环境。\n请使用安装版自动补齐，或在微软官网安装 WebView2 后重试。\nhttps://developer.microsoft.com/microsoft-edge/webview2/");
         return;
     }
-    let result = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Covers the main window, both readers, and the GitHub sign-in WebView on Windows.
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri::plugin::Builder::<tauri::Wry>::new("context-menu")
+        .on_webview_ready(|webview| {
+            let _ = webview.with_webview(|platform| unsafe {
+                if let Ok(settings) = platform.controller().CoreWebView2().and_then(|view| view.Settings()) {
+                    let _ = settings.SetAreDefaultContextMenusEnabled(false);
+                }
+            });
+        })
+        .build());
+    let result = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![dispatch, crate::github_feed::feed_receive])
+        .invoke_handler(tauri::generate_handler![
+            dispatch, crate::github_feed::feed_receive,
+            crate::assistant::assistant_get_config, crate::assistant::assistant_save_config,
+            crate::assistant::assistant_list_models,
+            crate::assistant::assistant_ask, crate::assistant::assistant_translate,
+            crate::assistant::assistant_translate_batch, crate::assistant::assistant_translate_fast,
+            crate::assistant::assistant_cache_lookup, crate::assistant::assistant_cache_save,
+            crate::assistant::assistant_cache_stats, crate::assistant::assistant_cache_clear,
+        ])
         .setup(|app| {
             let executable = std::env::current_exe()?;
             let parent = executable.parent().ok_or("无法定位应用目录。")?;
@@ -601,6 +622,7 @@ pub fn run() {
             let proxy_password = load_proxy_password(&secrets, &core.proxy.settings()?)?;
             let proxy_password_configured = proxy_password.is_some();
             core.set_proxy_password(proxy_password)?;
+            app.manage(crate::assistant::Assistant::with_cache_dir(secrets.clone(), &data_dir, core.proxy.clone()));
             let github = GithubService::new(auth_root.clone(), secrets.clone(), core.proxy.clone());
             let feed = GitHubFeedService::new(auth_root, core.proxy.clone());
             app.manage(feed.clone());

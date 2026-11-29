@@ -34,6 +34,22 @@ struct LibrarySettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     library_layout: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    translation_language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    translation_machine_engine: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    assistant_floating: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    translation_default_show: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    translation_concurrency: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    translation_style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    translation_reuse_cache: Option<bool>,
+    #[serde(default, skip_serializing)]
+    translation_keep_original: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     library_sort: Option<String>,
     max_concurrent_downloads: usize, close_to_tray: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -280,7 +296,7 @@ impl Core {
         let library=Library {version:1,projects:self.store.projects()?.into_iter().filter(has_repository).map(|p|Subscription{
             repository:format!("{}/{}",p.owner,p.repo),channel:p.channel,preference:p.preference,asset_pattern:p.asset_pattern,backup_enabled:p.backup_enabled&&p.management_mode=="software",updates_muted:p.updates_muted,management_mode:p.management_mode}).collect(),
             repository_notes:self.store.repository_notes()?,
-            settings:LibrarySettings{theme:s.theme,color_scheme:Some(s.color_scheme),material:Some(s.material),blur:Some(s.blur),library_layout:Some(s.library_layout),library_sort:(s.library_sort!="manual").then_some(s.library_sort),check_interval_minutes:s.check_interval_minutes,notifications:s.notifications,
+            settings:LibrarySettings{translation_language:Some(s.translation_language),translation_machine_engine:Some(s.translation_machine_engine),assistant_floating:Some(s.assistant_floating),translation_default_show:Some(s.translation_default_show),translation_concurrency:Some(s.translation_concurrency),translation_style:Some(s.translation_style),translation_reuse_cache:Some(s.translation_reuse_cache),translation_keep_original:None,theme:s.theme,color_scheme:Some(s.color_scheme),material:Some(s.material),blur:Some(s.blur),library_layout:Some(s.library_layout),library_sort:(s.library_sort!="manual").then_some(s.library_sort),check_interval_minutes:s.check_interval_minutes,notifications:s.notifications,
                 auto_download:s.auto_download,max_concurrent_downloads:s.max_concurrent_downloads,close_to_tray:s.close_to_tray,download_connections:Some(s.download_connections),
                 startup_page:Some(s.startup_page),startup_github_tab:Some(s.startup_github_tab),navigation_order:Some(s.navigation_order)}};
         serde_json::to_string_pretty(&library).map_err(|_|"订阅导出失败".into())
@@ -294,6 +310,13 @@ impl Core {
         if let Some(color)=library.settings.color_scheme {settings.color_scheme=color;}
         if let Some(material)=library.settings.material {settings.material=material;}
         if let Some(blur)=library.settings.blur {settings.blur=blur;}
+        if let Some(language)=library.settings.translation_language {settings.translation_language=language;}
+        if let Some(engine)=library.settings.translation_machine_engine {settings.translation_machine_engine=engine;}
+        if let Some(floating)=library.settings.assistant_floating {settings.assistant_floating=floating;}
+        if let Some(default_show)=library.settings.translation_default_show {settings.translation_default_show=default_show;}
+        if let Some(concurrency)=library.settings.translation_concurrency {settings.translation_concurrency=concurrency;}
+        if let Some(style)=library.settings.translation_style {settings.translation_style=style;}
+        if let Some(reuse_cache)=library.settings.translation_reuse_cache {settings.translation_reuse_cache=reuse_cache;}
         if let Some(layout)=library.settings.library_layout {settings.library_layout=layout;}
         if let Some(sort)=library.settings.library_sort {settings.library_sort=sort;}
         settings.notifications=library.settings.notifications;settings.auto_download=library.settings.auto_download;
@@ -365,6 +388,28 @@ mod tests {
         value["settings"]["material"]=json!("unsupported"); value["settings"]["blur"]=json!(true);
         assert!(target.import_library(&value.to_string()).is_err());
         assert_eq!(target.store.settings().unwrap().material,"mica"); assert!(!target.store.settings().unwrap().blur);
+    }
+    #[test] fn translation_preferences_roundtrip_and_old_import_preserves_choice() {
+        let dir=tempfile::tempdir().unwrap();
+        let core=Core::new(dir.path().join("data"),true,Arc::new(|_,_|{})).unwrap();
+        let mut value:Value=serde_json::from_str(&core.export_library().unwrap()).unwrap();
+        assert_eq!(value["settings"]["translationLanguage"],"简体中文");
+        assert_eq!(value["settings"]["translationMachineEngine"],"auto");
+        assert_eq!(value["settings"]["translationDefaultShow"],true);
+        assert_eq!(value["settings"]["translationConcurrency"],4);
+        assert_eq!(value["settings"]["translationStyle"],"replace");
+        assert_eq!(value["settings"]["translationReuseCache"],true);
+        value["settings"]["translationLanguage"]=json!("日本語"); value["settings"]["assistantFloating"]=json!(false);
+        value["settings"]["translationMachineEngine"]=json!("microsoft");
+        value["settings"]["translationDefaultShow"]=json!(false); value["settings"]["translationConcurrency"]=json!(2);
+        value["settings"]["translationStyle"]=json!("bilingual"); value["settings"]["translationReuseCache"]=json!(false);
+        core.import_library(&value.to_string()).unwrap();
+        for key in ["translationLanguage","translationMachineEngine","assistantFloating","translationDefaultShow","translationConcurrency","translationStyle","translationReuseCache"] { value["settings"].as_object_mut().unwrap().remove(key); }
+        core.import_library(&value.to_string()).unwrap(); let stored=core.store.settings().unwrap();
+        assert_eq!(stored.translation_language,"日本語"); assert!(!stored.assistant_floating);
+        assert_eq!(stored.translation_machine_engine,"microsoft");
+        assert!(!stored.translation_default_show); assert_eq!(stored.translation_concurrency,2);
+        assert_eq!(stored.translation_style,"bilingual"); assert!(!stored.translation_reuse_cache);
     }
     #[test] fn library_layout_export_import_and_preserve_legacy_choice() {
         let dir=tempfile::tempdir().unwrap();

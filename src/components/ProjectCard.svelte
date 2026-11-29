@@ -34,8 +34,15 @@
     }
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
       event.preventDefault();
-      oncontext(project, event.currentTarget as HTMLElement);
+      if (!event.repeat) oncontext(project, event.currentTarget as HTMLElement);
     }
+  }
+
+  function context(event: MouseEvent) {
+    event.preventDefault();
+    const anchor = event.target instanceof Element ? event.target.closest<HTMLElement>('button') : null;
+    const control = anchor ?? (event.currentTarget as HTMLElement).querySelector<HTMLButtonElement>('.card-identity');
+    if (control) oncontext(project, control, event.clientX, event.clientY);
   }
 </script>
 
@@ -47,17 +54,14 @@
   class:layout-three={layout === 'three'}
   class:layout-list={layout === 'list'}
   aria-label={presentation.label}
+  oncontextmenu={context}
 >
   <button
     class="card-identity"
     aria-label={presentation.label}
-    aria-keyshortcuts="Enter"
+    aria-keyshortcuts="Enter Shift+F10 ContextMenu"
     onkeydown={keys}
     ondblclick={open}
-    oncontextmenu={(event) => {
-      event.preventDefault();
-      oncontext(project, event.currentTarget, event.clientX, event.clientY);
-    }}
   >
     <span class="card-avatar" aria-hidden="true">
       {#if avatar && failedAvatar !== avatar}

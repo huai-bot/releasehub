@@ -197,6 +197,13 @@ impl ExternalDownloader {
 pub fn default_color_scheme() -> String { "blue".into() }
 pub fn default_material() -> String { "acrylic".into() }
 pub fn default_blur() -> bool { true }
+pub fn default_translation_language() -> String { "简体中文".into() }
+pub fn default_translation_machine_engine() -> String { "auto".into() }
+pub fn default_assistant_floating() -> bool { true }
+pub fn default_translation_default_show() -> bool { true }
+pub fn default_translation_concurrency() -> usize { 4 }
+pub fn default_translation_style() -> String { "replace".into() }
+pub fn default_translation_reuse_cache() -> bool { true }
 pub fn default_library_layout() -> String { "three".into() }
 pub fn validate_management_mode(mode: &str) -> Result<(), String> {
     if !["software", "files"].contains(&mode) { return Err("管理模式无效".into()); }
@@ -221,6 +228,22 @@ pub struct Settings {
     pub blur: bool,
     #[serde(default = "default_library_layout")]
     pub library_layout: String,
+    #[serde(default = "default_translation_language")]
+    pub translation_language: String,
+    #[serde(default = "default_translation_machine_engine")]
+    pub translation_machine_engine: String,
+    #[serde(default = "default_assistant_floating")]
+    pub assistant_floating: bool,
+    #[serde(default = "default_translation_default_show")]
+    pub translation_default_show: bool,
+    #[serde(default = "default_translation_concurrency")]
+    pub translation_concurrency: usize,
+    #[serde(default = "default_translation_style")]
+    pub translation_style: String,
+    #[serde(default = "default_translation_reuse_cache")]
+    pub translation_reuse_cache: bool,
+    #[serde(default, skip_serializing)]
+    pub translation_keep_original: Option<bool>,
     #[serde(default = "default_library_sort")]
     pub library_sort: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -247,6 +270,13 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self { theme: "system".into(), color_scheme: default_color_scheme(), material: default_material(), blur: default_blur(), library_layout: default_library_layout(), library_sort: default_library_sort(), check_interval_minutes: 60, notifications: true,
+            translation_language: default_translation_language(), assistant_floating: default_assistant_floating(),
+            translation_machine_engine: default_translation_machine_engine(),
+            translation_default_show: default_translation_default_show(),
+            translation_concurrency: default_translation_concurrency(),
+            translation_style: default_translation_style(),
+            translation_reuse_cache: default_translation_reuse_cache(),
+            translation_keep_original: None,
             library_software_order: Vec::new(), library_files_order: Vec::new(),
             auto_download: false, max_concurrent_downloads: 2, close_to_tray: true,
             download_connections: default_download_connections(), use_external_downloader: false, external_downloader: ExternalDownloader::default(),
@@ -260,6 +290,10 @@ impl Settings {
         if !["system", "light", "dark"].contains(&self.theme.as_str()) { return Err("主题设置无效".into()); }
         if !["blue", "teal", "violet", "amber"].contains(&self.color_scheme.as_str()) { return Err("配色设置无效".into()); }
         if !["acrylic", "mica"].contains(&self.material.as_str()) { return Err("材质设置无效".into()); }
+        if !["简体中文", "繁體中文", "English", "日本語", "한국어"].contains(&self.translation_language.as_str()) { return Err("翻译目标语言无效".into()); }
+        if !["auto", "google", "microsoft", "off"].contains(&self.translation_machine_engine.as_str()) { return Err("快速机翻引擎设置无效".into()); }
+        if !(1..=4).contains(&self.translation_concurrency) { return Err("翻译并发数须为1至4".into()); }
+        if !["replace", "bilingual"].contains(&self.translation_style.as_str()) { return Err("翻译样式无效".into()); }
         if !["two", "three", "list"].contains(&self.library_layout.as_str()) { return Err("资源库布局无效".into()); }
         if !["manual", "added", "name", "nameDesc", "released", "updated"].contains(&self.library_sort.as_str()) { return Err("资源排序方式无效".into()); }
         for order in [&self.library_software_order, &self.library_files_order] {
@@ -466,11 +500,20 @@ mod tests {
     }
     #[test] fn old_settings_gain_startup_navigation_and_proxy_defaults() {
         let mut value = serde_json::to_value(Settings::default()).unwrap();
-        for key in ["startupPage", "startupGithubTab", "navigationOrder", "proxy", "libraryLayout", "downloadConnections", "useExternalDownloader", "externalDownloader"] { value.as_object_mut().unwrap().remove(key); }
+        for key in ["startupPage", "startupGithubTab", "navigationOrder", "proxy", "libraryLayout", "downloadConnections", "useExternalDownloader", "externalDownloader", "translationDefaultShow", "translationConcurrency", "translationStyle", "translationReuseCache", "translationMachineEngine"] { value.as_object_mut().unwrap().remove(key); }
+        value["translationKeepOriginal"] = serde_json::json!(true);
         let settings: Settings = serde_json::from_value(value).unwrap();
         assert_eq!(settings.startup_page, "home"); assert_eq!(settings.startup_github_tab, "explore"); assert_eq!(settings.library_layout, "three");
         assert_eq!(settings.download_connections, 4); assert!(!settings.use_external_downloader); assert_eq!(settings.external_downloader.endpoint, "http://127.0.0.1:15151/add");
+        assert!(settings.translation_default_show); assert_eq!(settings.translation_concurrency, 4);
+        assert_eq!(settings.translation_style, "replace"); assert!(settings.translation_reuse_cache);
+        assert_eq!(settings.translation_machine_engine, "auto");
+        let mut engine = settings.clone();
+        for valid in ["google", "microsoft", "off"] { engine.translation_machine_engine = valid.into(); engine.validate().unwrap(); }
+        engine.translation_machine_engine = "invalid".into(); assert_eq!(engine.validate().unwrap_err(), "快速机翻引擎设置无效");
         for connections in [0,9,usize::MAX] { let mut invalid=settings.clone(); invalid.download_connections=connections; assert!(invalid.validate().is_err()); }
+        for concurrency in [0,5,usize::MAX] { let mut invalid=settings.clone(); invalid.translation_concurrency=concurrency; assert!(invalid.validate().is_err()); }
+        let mut bad_style = settings.clone(); bad_style.translation_style = "invalid".into(); assert!(bad_style.validate().is_err());
         assert_eq!(settings.navigation_order, default_navigation_order()); assert_eq!(settings.proxy.mode, "system");
         settings.validate().unwrap();
     }

@@ -12,7 +12,8 @@ import { previewFeed } from '../src/lib/feed/preview';
 import { GITHUB_DEVICE_URL, githubAvatarUrl, isSubscribed, repositoryEditError } from '../src/lib/github';
 import type { GithubRepository, GithubRepositoryDetail, GithubRepositoryPage, GithubStatus } from '../src/lib/types';
 
-const { dispatchMock, watchReaderMock } = vi.hoisted(() => ({ dispatchMock: vi.fn(), watchReaderMock: vi.fn() }));
+const { dispatchMock, watchReaderMock, excerptModelMock } = vi.hoisted(() => ({ dispatchMock: vi.fn(), watchReaderMock: vi.fn(), excerptModelMock: vi.fn() }));
+vi.mock('../src/lib/assistant', async importOriginal => ({...await importOriginal<typeof import('../src/lib/assistant')>(), translateExcerpt: excerptModelMock}));
 vi.mock('../src/lib/bridge', () => ({ dispatch: dispatchMock, desktopAvailable: () => true, watchChanges: async () => () => {}, watchReader: watchReaderMock }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({
   isMaximized: async () => false, onResized: async () => () => {}, setTheme: async () => {},
@@ -93,6 +94,20 @@ describe('GitHub scoped UI, synthetic accounts only', () => {
     expect(button('内置下载 checksums.txt').disabled).toBe(false);
     expect(dispatchMock.mock.calls.some(([action]) => action === 'download_release_link')).toBe(false);
     expect(onadd).not.toHaveBeenCalled();
+  });
+  it('translates an embedded article as inert text, then restores its original webview without reopening it', async () => {
+    let notify!: (event: ReaderEvent) => void;
+    watchReaderMock.mockImplementation(async (cb) => { notify = cb; return () => {}; });
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    dispatchMock.mockImplementation(async (action: string) => action === 'reader_excerpt' ? {text:'An upstream article.',truncated:false} : null);
+    excerptModelMock.mockResolvedValue('译文 <b>正文</b>');
+    const instance = mount(GithubReader, {target, props:{url:'https://github.com/demo/tool',theme:'light',preview:false,onclose:()=>{}}});
+    cleanup = async () => {await unmount(instance);}; await settle();
+    const id = dispatchMock.mock.calls.find(c => c[0] === 'reader_open')![1].id; notify({id,phase:'ready',value:''}); await settle();
+    await click('翻译正文'); expect(dispatchMock).toHaveBeenCalledWith('reader_visible',{id,visible:false});
+    expect(target.querySelector('.translated-article')?.textContent).toContain('<b>正文</b>'); expect(target.querySelector('.translated-article b')).toBeNull();
+    await click('返回原文'); expect(dispatchMock).toHaveBeenCalledWith('reader_visible',{id,visible:true});
+    await click('翻译正文'); expect(excerptModelMock).toHaveBeenCalledTimes(1); expect(dispatchMock.mock.calls.filter(c => c[0] === 'reader_open')).toHaveLength(1);
   });
   it('keeps the original historical asset and the built-in alternative in the reader', async () => {
     const url = 'https://github.com/demo/alpha/releases/download/legacy%2Fv1/checksums.txt';

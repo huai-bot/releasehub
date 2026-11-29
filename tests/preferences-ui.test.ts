@@ -45,6 +45,37 @@ beforeEach(() => {
 });
 afterEach(async () => { await cleanup?.(); target.remove(); });
 
+describe('app command confirmation', () => {
+  it('shows the model proposal before dispatching, cancels stale plans, and bounds update checks to checking only', async () => {
+    const snapshot = createPreviewSnapshot(); snapshot.settings.startupPage = 'agent';
+    const bridge = mocks.dispatch.mockImplementation(async (action: string) => {
+      if (action === 'snapshot') return structuredClone(snapshot);
+      if (action === 'add_project') return { ...snapshot.projects[0], owner:'example',repo:'tool' };
+      if (action === 'check_updates') return { checked:2,updates:1,errors:0,unreadUpdates:1 };
+      return null;
+    });
+    const model = vi.spyOn(await import('../src/lib/assistant'), 'askModel');
+    try {
+      const instance = mount(App,{target}); cleanup = async () => {await unmount(instance);}; await settle();
+      const form = target.querySelector('.command-panel form')!;
+      const plan = () => form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+      model.mockResolvedValue('{"action":"subscribe","repository":"example/tool"}');
+      await input('#command-request','请订阅 example/tool'); plan(); await settle();
+      expect(target.querySelector('.proposal')?.textContent).toContain('订阅 example/tool');
+      expect(model.mock.calls[0]).toHaveLength(1); expect(bridge.mock.calls.some(([a]) => a === 'add_project')).toBe(false);
+      button('取消').click(); await settle(); expect(target.querySelector('.proposal')).toBeNull();
+      plan(); await settle(); button('执行命令').click(); await settle();
+      expect(bridge).toHaveBeenCalledWith('add_project',{input:{repository:'example/tool',channel:'stable',preference:'auto',managementMode:'software'}});
+      button('检查全部更新').click(); await settle(); button('执行命令').click(); await settle();
+      expect(bridge).toHaveBeenCalledWith('check_updates',{allowAutoDownload:false});
+      expect(target.querySelector('.command-panel [role=status]')?.textContent).toContain('发现 1 项更新');
+      let finish!: (s:string)=>void; model.mockImplementationOnce(() => new Promise(resolve => finish = resolve));
+      await input('#command-request','改成深色'); plan(); await settle(); await input('#command-request','我改主意了');
+      finish('{"action":"theme","theme":"dark"}'); await settle(); expect(target.querySelector('.proposal')).toBeNull();
+    } finally { model.mockRestore(); }
+  });
+});
+
 describe('startup and desktop navigation', () => {
   it('marks all update versions read across filters and can mute or resume a single subscription', async () => {
     const snapshot = createPreviewSnapshot(); snapshot.settings.startupPage = 'updates';
@@ -165,9 +196,17 @@ describe('startup and desktop navigation', () => {
     expect(target.textContent).toContain('下载文件和订阅保持不变');
   });
 
-  it('keeps clicks separate from launching and exposes accessible context actions', async () => {
+  it('keeps clicks separate from launch and adds repository copying to the existing context menu', async ({ onTestFinished }) => {
     const snapshot = createPreviewSnapshot(); snapshot.settings.startupPage = 'library';
-    snapshot.projects[0].executablePath = 'D:\\Fixture\\app.exe';
+    const project = snapshot.projects[0];
+    project.executablePath = 'D:\\Fixture\\app.exe';
+    const writeText = vi.fn(async () => {});
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    onTestFinished(() => {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    });
     mocks.dispatch.mockImplementation(async (action: string) => { if (action === 'snapshot') return snapshot; if (action === 'open_project') return null; throw new Error(`Unexpected action ${action}`); });
     const instance = mount(App, { target }); cleanup = async () => { await unmount(instance); }; await settle();
     const identity = target.querySelector<HTMLButtonElement>('.card-identity')!;
@@ -184,9 +223,118 @@ describe('startup and desktop navigation', () => {
     expect(document.activeElement?.textContent).toContain('查看详情');
     document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle();
     expect(target.querySelector('[role="menu"]')).toBeNull(); expect(document.activeElement).toBe(identity);
-    identity.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 })); await settle();
-    const details = [...target.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.includes('查看详情'))!;
-    details.click(); await settle(); expect(target.querySelector('.detail-panel')).not.toBeNull();
+    const rightClick = (element: Element) => element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 100, clientY: 100 }));
+    expect(rightClick(identity)).toBe(false); await settle();
+    expect(button('管理备份')).toBeDefined();
+    button('复制仓库链接').click(); await settle();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(`https://github.com/${project.owner}/${project.repo}`);
+    expect(target.textContent).toContain('仓库链接已复制。');
+    expect(document.activeElement).toBe(identity);
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+    expect(rightClick(target.querySelector('.page-heading h1')!)).toBe(false); await settle();
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+    rightClick(identity); await settle();
+    button('查看详情').click(); await settle();
+    const detail = target.querySelector<HTMLElement>('.detail-panel')!;
+    expect(detail).not.toBeNull();
+    const close = detail.querySelector<HTMLButtonElement>('button')!;
+    close.focus();
+    close.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true })); await settle();
+    expect(target.querySelectorAll('.repository-menu [role="menuitem"]')).toHaveLength(1);
+    expect(document.activeElement).toBe(button('复制仓库链接'));
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle();
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+    expect(target.querySelector('.detail-panel')).toBe(detail);
+    expect(document.activeElement).toBe(close);
+    writeText.mockRejectedValueOnce(new Error('clipboard unavailable'));
+    rightClick(detail); await settle(); button('复制仓库链接').click(); await settle();
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(target.querySelector('.toast.danger')?.textContent).toContain('无法访问剪贴板');
+  });
+
+  it('keeps right-click launch and backup actions on unlinked local software', async () => {
+    const snapshot = createPreviewSnapshot(); snapshot.settings.startupPage = 'library';
+    const project = { ...snapshot.projects[0], owner: '', repo: '', url: '', executablePath: 'D:\\Fixture\\app.exe', release: null, selectedAssetId: null };
+    snapshot.projects = [project];
+    mocks.dispatch.mockImplementation(async (action: string) => { if (action === 'snapshot') return snapshot; throw new Error(`Unexpected action ${action}`); });
+    const instance = mount(App, { target }); cleanup = async () => { await unmount(instance); }; await settle();
+    const identity = target.querySelector<HTMLButtonElement>('.card-identity')!;
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 100, clientY: 100 });
+    expect(identity.dispatchEvent(event)).toBe(false); await settle();
+    const menu = target.querySelector('.resource-menu')!;
+    expect(menu.textContent).toContain('打开软件');
+    expect(menu.textContent).toContain('管理备份');
+    expect(menu.textContent).not.toContain('复制仓库链接');
+    expect(target.querySelector('.repository-menu')).toBeNull();
+  });
+
+  it('offers local EXE import through the single add entry and stays open on cancel or skip', async () => {
+    const snapshot = createPreviewSnapshot(); snapshot.settings.startupPage = 'library';
+    const executablePath = 'D:\\Fixture\\portable.exe';
+    const local = { ...snapshot.projects[0], id: 'local-fixture', name: 'Fixture Portable', owner: '', repo: '', url: '', executablePath, release: null, selectedAssetId: null };
+    snapshot.projects = [];
+    const picks = [[], [executablePath], [executablePath, 'D:\\Fixture\\other.exe']];
+    const adds = vi.fn().mockReturnValueOnce({ added: [], skipped: [{ path: executablePath, reason: '该程序已添加。' }] }).mockImplementation(() => {
+      snapshot.projects = [local];
+      return { added: [local], skipped: [] };
+    });
+    mocks.dispatch.mockImplementation(async (action: string, payload) => {
+      if (action === 'snapshot') return structuredClone(snapshot);
+      if (action === 'pick_local_executables') return picks.shift();
+      if (action === 'add_local_executables') return adds(payload);
+      throw new Error(`Unexpected action ${action}`);
+    });
+    const instance = mount(App, { target }); cleanup = async () => { await unmount(instance); }; await settle();
+    const main = target.querySelector('#main-content')!;
+    expect([...main.querySelectorAll('button')].filter(item => item.textContent?.trim() === '添加资源')).toHaveLength(1);
+    expect(target.querySelector('.sidebar')?.textContent).toContain('翻译设置');
+    expect(target.querySelector('.sidebar')?.textContent).not.toContain('添加资源');
+    button('添加资源').click(); await settle();
+    await input('#new-repository', 'demo/draft');
+    button('本地软件').click(); await settle();
+    expect(target.querySelector('#new-repository')).toBeNull();
+    button('选择 .exe 文件').click(); await settle();
+    expect(adds).not.toHaveBeenCalled();
+    expect(target.querySelector('dialog[open]')).not.toBeNull();
+    button('GitHub 仓库').click(); await settle();
+    expect(target.querySelector<HTMLInputElement>('#new-repository')?.value).toBe('demo/draft');
+    button('本地软件').click(); await settle();
+    button('选择 .exe 文件').click(); await settle();
+    expect(adds).toHaveBeenCalledWith({ paths: [executablePath] });
+    await vi.waitFor(() => {
+      flushSync();
+      expect(target.querySelector('dialog[open] [role="alert"]')?.textContent).toBe('该程序已添加。');
+    });
+    button('选择 .exe 文件').click();
+    await vi.waitFor(() => {
+      flushSync();
+      expect(adds).toHaveBeenLastCalledWith({ paths: [executablePath, 'D:\\Fixture\\other.exe'] });
+      expect(target.querySelector('dialog[open]')).toBeNull();
+      expect(main.querySelector('.card-identity')?.textContent).toContain('Fixture Portable');
+    });
+  });
+
+  it('still submits the GitHub subscription with its chosen channel and local version information', async () => {
+    const snapshot = createPreviewSnapshot(); snapshot.settings.startupPage = 'library';
+    const project = { ...snapshot.projects[0], id: 'fixture-subscription', owner: 'demo', repo: 'tool' };
+    mocks.dispatch.mockImplementation(async (action: string) => {
+      if (action === 'snapshot') return structuredClone(snapshot);
+      if (action === 'add_project') { snapshot.projects.push(project); return project; }
+      if (action === 'check_updates') return { checked: 1, unreadUpdates: 0, errors: 0 };
+      throw new Error(`Unexpected action ${action}`);
+    });
+    const instance = mount(App, { target }); cleanup = async () => { await unmount(instance); }; await settle();
+    button('添加资源').click(); await settle();
+    expect(button('GitHub 仓库').getAttribute('aria-pressed')).toBe('true');
+    await input('#new-repository', 'https://github.com/demo/tool.git');
+    await input('dialog select', 'preview');
+    button('记录已安装版本').click(); await settle();
+    await input('dialog input[placeholder="例如 v1.2.3"]', 'v1.0');
+    await input('dialog input[placeholder="选择软件目录"]', 'D:\\Fixture\\tool');
+    target.querySelector('dialog form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await settle();
+    expect(mocks.dispatch).toHaveBeenCalledWith('add_project', { input: { repository: 'demo/tool', managementMode: 'software', channel: 'preview', preference: 'auto', installedVersion: 'v1.0', installedPath: 'D:\\Fixture\\tool' } });
+    expect(mocks.dispatch).toHaveBeenCalledWith('check_updates', { projectIds: [project.id], allowAutoDownload: true });
+    expect(target.querySelector('dialog[open]')).toBeNull();
   });
 
   it('adjusts the automatic check interval from the home knob and switch', async () => {
@@ -216,7 +364,7 @@ describe('startup and desktop navigation', () => {
     expect(normalizeNavigation(['github', 'github', 'unknown'])).toEqual(['github', 'home', 'library', 'updates', 'downloads', 'trainers', 'agent']);
     expect(moveNavigation(defaultNavigationOrder, 'github', 'home')[0]).toBe('github');
     const onreorder = vi.fn(async () => true);
-    const instance = mount(Sidebar, { target, props: { snapshot: createPreviewSnapshot(), page: 'home', preview: false, onnavigate: vi.fn(), onadd: vi.fn(), ondata: vi.fn(), onreorder } });
+    const instance = mount(Sidebar, { target, props: { snapshot: createPreviewSnapshot(), page: 'home', preview: false, onnavigate: vi.fn(), onassistantsettings: vi.fn(), ondata: vi.fn(), onreorder } });
     cleanup = async () => { await unmount(instance); }; await settle();
     const nav = (label: string) => [...target.querySelectorAll<HTMLButtonElement>('nav button')].find(item => item.querySelector('span')?.textContent === label)!;
     nav('GitHub').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true })); await settle();

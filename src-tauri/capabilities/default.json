@@ -4,7 +4,7 @@
   "description": "ReleaseHub local workspace and native window controls.",
   "webviews": ["main"],
   "permissions": [
-    "core:default", "allow-host-dispatch",
+    "core:default", "allow-host-dispatch", "allow-assistant",
     "core:window:allow-minimize", "core:window:allow-toggle-maximize",
     "core:window:allow-is-maximized", "core:window:allow-close",
     "core:window:allow-start-dragging", "core:window:allow-set-theme"

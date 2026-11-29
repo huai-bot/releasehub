@@ -13,7 +13,7 @@
   {#each projects as project (project.id)}
     {@const files = isFilesProject(project)}
     {@const asset = selectedDownloadAsset(project)}
-    <article class="update-item" class:read={!!project.release && readTags?.[project.id] === project.release.tag} class:selected={selected.has(project.id)}>
+    <article class="update-item" data-repository={project.repo ? `${project.owner}/${project.repo}` : undefined} class:read={!!project.release && readTags?.[project.id] === project.release.tag} class:selected={selected.has(project.id)}>
       <input type="checkbox" checked={selected.has(project.id)} aria-label={`选择更新 ${project.name}`} onchange={() => ontoggle(project.id)} />
       <span class="update-avatar">{projectInitials(project)}</span>
       <div class="update-content">

@@ -1,4 +1,5 @@
 mod agent;
+mod assistant;
 pub mod core;
 mod host;
 mod mcp;

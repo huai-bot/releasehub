@@ -106,10 +106,27 @@ pub(crate) fn open(app: &AppHandle, input: Value, profile: PathBuf, mode: &str, 
     Ok(Value::Null)
 }
 
+pub(crate) async fn excerpt(app: &AppHandle, input: Value) -> Result<Value, String> {
+    let label = label(&input)?;
+    let view = app.get_webview(&label).ok_or("阅读页已关闭。")?;
+    let address = view.url().ok().filter(readable).ok_or("这里只能翻译 GitHub 内容页。")?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let tx = std::sync::Mutex::new(Some(tx));
+    view.eval_with_callback(include_str!("reader-excerpt.js"), move |raw| {
+        if let Ok(mut guard) = tx.lock() { if let Some(tx) = guard.take() { let _ = tx.send(raw); } }
+    }).map_err(|_| "无法读取网页正文。")?;
+    let raw = tokio::time::timeout(std::time::Duration::from_secs(5), rx).await.map_err(|_| "读取正文超时，请重试。")?.map_err(|_| "阅读页已关闭。")?;
+    if view.url().ok().as_ref() != Some(&address) { return Err("网页已切换，请重新翻译。".into()); }
+    let data = (raw.len() <= 512 * 1024).then(|| serde_json::from_str::<Value>(&raw).ok()).flatten().ok_or("网页正文不可用。")?;
+    let text = data["text"].as_str().filter(|s| !s.trim().is_empty() && s.encode_utf16().count() <= 96_000).ok_or("此页没有可翻译的正文。")?;
+    Ok(json!({"text":text,"truncated":data["truncated"].as_bool().unwrap_or(false)}))
+}
+
 pub(crate) fn control(app: &AppHandle, action: &str, input: Value) -> Result<Value,String> {
     let label = label(&input)?;
     let Some(view) = app.get_webview(&label) else { return if action == "reader_external" {Err("阅读页已关闭。".into())} else {Ok(Value::Null)}; };
     match action {
+        "reader_visible" => if input["visible"].as_bool().ok_or("阅读模式无效。")? { view.show() } else { view.hide() }.map_err(|_| "无法切换阅读模式。")?,
         "reader_resize" => view.set_bounds(bounds(&input)?).map_err(|_| "无法调整阅读区域。")?,
         "reader_close" => view.close().map_err(|_| "无法关闭阅读页。")?,
         "reader_external" => {

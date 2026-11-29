@@ -7,7 +7,7 @@ import type {
   BackupRecord, InstallationCheck, InstallPreview, InstallResult, ManagedVersion, Project, ProjectChanges, ProxySettings, ProxyTestResult, RepositoryNote, Settings, Snapshot,
 } from './types';
 
-/** Keep every desktop operation behind the one audited host command. */
+/** Typed actions for the core host facade; model-only commands live in assistant.ts. */
 export interface Actions {
   snapshot: { payload: Record<string, never>; result: Snapshot };
   add_project: { payload: { input: AddProjectInput }; result: Project };
@@ -67,6 +67,8 @@ export interface Actions {
   reader_open: { payload: { id: string; url: string; theme: Settings['theme']; bounds: ReaderBounds }; result: null };
   reader_resize: { payload: { id: string; bounds: ReaderBounds }; result: null };
   reader_close: { payload: { id: string }; result: null };
+  reader_excerpt: { payload: { id: string }; result: { text: string; truncated: boolean } };
+  reader_visible: { payload: { id: string; visible: boolean }; result: null };
   reader_external: { payload: { id: string }; result: null };
   open_download: { payload: { id: string }; result: null };
   open_data_directory: { payload: Record<string, never>; result: null };

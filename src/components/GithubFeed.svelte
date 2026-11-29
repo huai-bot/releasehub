@@ -120,7 +120,7 @@
     {:else if page?.items.length}
       <ol class="feed-list">
         {#each visibleItems as item (item.id)}
-          <li><article class="feed-row">
+          <li><article class="feed-row" data-repository={item.repository}>
             <GithubAvatar url={item.avatarUrl} name={item.actor} />
             <div class="feed-copy">
               <div class="feed-byline"><strong>{item.actor}</strong>{#if item.occurredAt}<time datetime={item.occurredAt}>{formatDate(item.occurredAt, true)}</time>{/if}</div>

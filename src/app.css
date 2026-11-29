@@ -726,3 +726,23 @@ body::after { width: 75vw; height: 80vh; left: 28vw; top: 31vh; border: 72px sol
   .workspace, .sidebar, .surface, .detail-panel, dialog, .toast, .topbar { background:Canvas; box-shadow:none; }
   .nav-item.active, .material-option.chosen, .palette-option.chosen { outline:2px solid Highlight; outline-offset:-2px; }
 }
+
+.rh-bilingual-line {
+  display: block;
+  margin-top: 4px;
+  padding-left: 8px;
+  border-left: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--subtle);
+  font-size: 0.94em;
+  font-weight: 450;
+  line-height: 1.6;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rh-bilingual-line[data-rh-stage="mt"] {
+  opacity: 0.92;
+}
+.release-markdown :is(h1, h2, h3, h4) .rh-bilingual-line {
+  font-size: 0.84em;
+  margin-top: 3px;
+}

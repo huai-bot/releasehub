@@ -30,7 +30,7 @@
   const selectedAsset = $derived(chosenAsset && canDownloadAsset(chosenAsset) ? chosenAsset : undefined);
 </script>
 
-<aside bind:this={panel} class="detail-panel" aria-label={`${presentation.label} 详情`}>
+<aside bind:this={panel} class="detail-panel" data-repository={project.repo ? `${project.owner}/${project.repo}` : undefined} aria-label={`${presentation.label} 详情`}>
   <div class="detail-topline"><button class="icon-button" aria-label="关闭资源详情" onclick={onclose}><Icon name="close" size={18} /></button></div>
   <div class="detail-identity">
     <span class="app-avatar large" class:avatar-purple={project.repo.toLowerCase() === 'kazumi'} class:avatar-blue={project.repo.toLowerCase() === 'apkstart'}>{projectInitials(project)}</span>
@@ -39,7 +39,7 @@
     {/if}
     {#if project.repo}<button class="text-button muted" onclick={() => onopen(project.url)}>{project.owner}/{project.repo}<Icon name="external" size={13} /></button>{/if}
     {#if presentation.description}
-      <p>{presentation.description}</p>
+      <p data-translate={project.repo && !presentation.annotated ? 'prose' : undefined}>{presentation.description}</p>
     {/if}
     {#if !project.updatesMuted && !(readTag && readTag === project.release?.tag && hasProjectUpdate(project) && project.status === 'updateAvailable')}
       <span class={`status-badge ${status.tone}`}><span class="tiny-dot"></span>{status.label}</span>

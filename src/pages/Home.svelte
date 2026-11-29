@@ -35,14 +35,14 @@
   <button onclick={() => onpage('downloads')}><Icon name="download" size={20} /><span class="overview-label">下载中</span><RollingCounter value={activeDownloads.length} label="下载中" tone={activeDownloads.length ? 'key' : 'default'} /></button>
 </section>
 
-{#if !snapshot.projects.length}<section class="home-first-resource"><div><h2>订阅第一个 GitHub 项目</h2><p>公开项目无需登录</p></div><button class="button primary" onclick={onadd}><Icon name="plus" size={16} />添加资源</button></section>{/if}
+{#if !snapshot.projects.length}<section class="home-first-resource"><div><h2>添加第一个资源</h2><p>可订阅公开 GitHub 仓库，也可添加本地软件。</p></div><button class="button primary" onclick={onadd}><Icon name="plus" size={16} />添加资源</button></section>{/if}
 
 <CadenceModule projects={monitored} interval={snapshot.settings.checkIntervalMinutes} {busy} onsave={oninterval} {onselect} />
 
 <div class="home-workspace-grid">
   <section class="surface" aria-labelledby="home-updates-title"><div class="section-heading"><div class="section-title-row"><h2 id="home-updates-title">版本更新</h2>{#if lastCheck}<span class="section-meta">{formatDate(lastCheck, true)}</span>{/if}</div><button class="text-button" onclick={() => onpage('updates')}>全部<Icon name="chevronRight" size={15} /></button></div>
     {#if updates.length}
-      <div class="home-stack"><CardStack items={updates} key={(project) => project.id} label="版本更新卡片" onopen={onselect}>
+      <div class="home-stack"><CardStack items={updates} key={(project) => project.id} label="版本更新卡片" repository={(project) => project.repo ? `${project.owner}/${project.repo}` : undefined} onopen={onselect}>
         {#snippet card(project)}
           <div class="update-card"><strong>{project.name}</strong><p>{project.managementMode === 'files' ? '最新文件' : project.installedVersion ?? '未记录版本'}<Icon name="arrowRight" size={12} /><span class="key-data">{project.release?.tag}</span></p>{#if project.release?.publishedAt}<small>{formatDate(project.release.publishedAt)}</small>{/if}</div>
         {/snippet}

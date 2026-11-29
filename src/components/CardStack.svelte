@@ -5,8 +5,9 @@
   import type { Snippet } from 'svelte';
   import { dragOutcome, prefersReducedMotion, sinkOffset } from '../lib/motion';
   import Icon from './Icon.svelte';
-  let { items, key, card, onopen, label, threshold = 110 }: {
+  let { items, key, card, onopen, label, threshold = 110, repository }: {
     items: T[]; key: (item: T) => string; card: Snippet<[T]>; onopen: (item: T) => void; label: string; threshold?: number;
+    repository?: (item: T) => string | undefined;
   } = $props();
   let rotation = $state(0);
   let dx = $state(0);
@@ -48,7 +49,7 @@
 <div class="card-stack" role="group" aria-label={label} style={`--stack-depth:${Math.max(0, visible.length - 1)}`}>
   {#each visible as item, depth (key(item))}
     {#if depth === 0}
-      <div class="stack-card top" class:dragging class:opening role="button" tabindex="0" aria-label={`${label}：拖出或按回车查看详情`}
+      <div class="stack-card top" class:dragging class:opening role="button" tabindex="0" aria-label={`${label}：拖出或按回车查看详情`} data-repository={repository?.(item)}
         style={`transform: translate(${dx}px, ${dy}px) rotate(${dx * 0.04}deg) scale(${opening ? 1.06 : dragging ? 1.02 : 1}); z-index:${10}`}
         onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} onclick={click} onkeydown={keydown}>
         {@render card(item)}

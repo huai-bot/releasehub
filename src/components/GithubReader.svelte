@@ -4,10 +4,178 @@
   import { dispatch, watchReader, type ReaderBounds } from '../lib/bridge';
   import { handoffMessage } from '../lib/external-handoff';
   import { githubLinkTarget, readableError, safeGithubUrl } from '../lib/ui';
-  import type { Theme } from '../lib/types';
+  import type { MachineEngine, Theme, TranslationStyle } from '../lib/types';
   import Icon from './Icon.svelte';
 
-  let { url, theme, preview, externalDownloaderName = null, onclose }: { url: string; theme: Theme; preview: boolean; externalDownloaderName?: string | null; onclose: () => void } = $props();
+  import { isTauri } from '@tauri-apps/api/core';
+  import { lookupTranslationCache, readModel, saveTranslationCache, translateBatch, translateExcerpt, translateFast } from '../lib/assistant';
+  import { clampConcurrency, translateExcerptProgressive, type ExcerptPair } from '../lib/page-translation';
+
+  let {
+    url,
+    theme,
+    preview,
+    externalDownloaderName = null,
+    targetLanguage = '简体中文',
+    defaultShow = false,
+    translationStyle = 'replace',
+    machineEngine = 'auto',
+    reuseCache = true,
+    concurrency = 4,
+    onclose,
+  }: {
+    url: string;
+    theme: Theme;
+    preview: boolean;
+    externalDownloaderName?: string | null;
+    targetLanguage?: string;
+    defaultShow?: boolean;
+    translationStyle?: TranslationStyle;
+    machineEngine?: MachineEngine;
+    reuseCache?: boolean;
+    concurrency?: number;
+    onclose: () => void;
+  } = $props();
+
+  let translated = $state(false), translating = $state(false), stageHint = $state('');
+  let translationPairs = $state<ExcerptPair[]>([]), clipped = $state(false);
+  let revision = 0, lastText = '', lastLanguage = '', lastStyle: TranslationStyle = 'replace', manualOriginal = false;
+
+  const cacheAdapter = {
+    lookup: (texts: string[], language: string) => lookupTranslationCache(texts, language).catch(() => texts.map(() => null)),
+    save: (entries: { source: string; translation: string }[], language: string) => saveTranslationCache(entries, language).catch(() => {}),
+  };
+
+  async function checkCapabilities(auto: boolean) {
+    if (!isTauri()) return { ai: !auto, mt: false };
+    let ai = false;
+    try {
+      const config = await readModel();
+      ai = !!(config.endpoint && config.model);
+    } catch {
+      ai = false;
+    }
+    return { ai, mt: machineEngine !== 'off' };
+  }
+
+  async function maybeAutoTranslate() {
+    const caps = await checkCapabilities(true);
+    if (!caps.ai && !caps.mt) return;
+    if (!disposed && !closing && opened && !manualOriginal && !translated && !translating) {
+      await toggleTranslation(true);
+    }
+  }
+
+  async function toggleTranslation(auto = false) {
+    if (preview || !opened) return;
+    if (translated && !auto && !translating) {
+      ++revision;
+      manualOriginal = true;
+      await dispatch('reader_visible', { id, visible: true });
+      translated = false;
+      stageHint = '';
+      return;
+    }
+    if (translating) return;
+
+    const token = ++revision;
+    translating = true; notice = ''; stageHint = '正在读取正文…';
+    const current = () => token === revision && !closing && !disposed;
+    let hidePromise: Promise<void> | null = null;
+
+    const showTranslatedSurface = () => {
+      if (!current()) return Promise.resolve();
+      if (!hidePromise) {
+        hidePromise = (async () => {
+          await dispatch('reader_visible', { id, visible: false });
+          if (!current() && !closing && !disposed) {
+            await dispatch('reader_visible', { id, visible: true });
+            return;
+          }
+          translated = true;
+        })();
+      }
+      return hidePromise;
+    };
+
+    try {
+      if (!auto) manualOriginal = false;
+      const caps = await checkCapabilities(auto);
+      if (!caps.ai && !caps.mt) {
+        throw new Error('请先开启快速机翻或在翻译设置中连接 AI 模型。');
+      }
+      const excerpt = await dispatch('reader_excerpt', { id });
+      if (!current()) return;
+
+      const activeStyle: TranslationStyle = translationStyle === 'bilingual' ? 'bilingual' : 'replace';
+      clipped = excerpt.truncated;
+
+      if (lastText === excerpt.text && lastLanguage === targetLanguage && lastStyle === activeStyle && translationPairs.length > 0) {
+        await showTranslatedSurface();
+        stageHint = '';
+        return;
+      }
+
+      const fastFn = caps.mt
+        ? (texts: string[], target: string) => translateFast(texts, target, machineEngine)
+        : undefined;
+      const aiFn = (texts: string[], target: string) =>
+        texts.length === 1 ? translateExcerpt(texts[0], target).then(r => [r]) : translateBatch(texts, target);
+
+      const finalPairs = await translateExcerptProgressive(
+        excerpt.text,
+        targetLanguage,
+        aiFn,
+        {
+          concurrency: clampConcurrency(concurrency),
+          reuseCache,
+          cache: cacheAdapter,
+          fastTranslate: fastFn,
+          aiAvailable: caps.ai,
+        },
+        () => !current(),
+        (pairs, phase) => {
+          if (!current()) return;
+          translationPairs = pairs;
+          const aiDone = pairs.filter(p => p.stage === 'ai').length;
+          const mtDone = pairs.filter(p => p.stage === 'mt').length;
+          if (phase === 'mt' && caps.ai) {
+            stageHint = `机翻已上屏 · AI 精翻 ${aiDone}/${pairs.length}`;
+          } else if (phase === 'ai') {
+            stageHint = `AI 精翻 ${aiDone}/${pairs.length}`;
+          } else if (phase === 'done') {
+            stageHint = caps.ai && aiDone > 0 ? 'AI 译文' : mtDone > 0 ? '快速机翻' : '';
+          }
+          if (aiDone > 0 || mtDone > 0) {
+            void showTranslatedSurface();
+          }
+        },
+      );
+
+      if (!current()) return;
+      translationPairs = finalPairs;
+      lastText = excerpt.text;
+      lastLanguage = targetLanguage;
+      lastStyle = activeStyle;
+      await showTranslatedSurface();
+    } catch (reason) {
+      if (current()) {
+        notice = readableError(reason);
+        if (hidePromise && !translated) {
+          await dispatch('reader_visible', { id, visible: true }).catch(() => {});
+        }
+      }
+    } finally {
+      if (current()) translating = false;
+    }
+  }
+
+  function invalidateTranslation() {
+    ++revision; translating = false; stageHint = '';
+    const restore = translated; translated = false; translationPairs = []; lastText = '';
+    if (restore && opened) void dispatch('reader_visible', { id, visible: true }).catch(reason => notice = readableError(reason));
+  }
+
   let dialog: HTMLDialogElement;
   let viewport: HTMLDivElement;
   let title = $state('GitHub 原文');
@@ -102,8 +270,11 @@
         unlisten = await watchReader(event => {
           if (disposed || event.id !== id) return;
           if (event.phase === 'title') title = event.value || 'GitHub 原文';
-          if (event.phase === 'loading') { notice = ''; externalUrl = ''; downloadUrl = ''; waitForPage(); }
-          if (event.phase === 'ready') { clearTimeout(timeout); loading = false; }
+          if (event.phase === 'loading') { invalidateTranslation(); notice = ''; externalUrl = ''; downloadUrl = ''; waitForPage(); }
+          if (event.phase === 'ready') {
+            clearTimeout(timeout); loading = false;
+            if (defaultShow && !manualOriginal && !translated && !translating) void maybeAutoTranslate();
+          }
           if (event.phase === 'blocked') { downloadUrl = ''; externalUrl = safeGithubUrl(event.value) || ''; notice = externalUrl ? '此账号操作请在浏览器中继续。' : '此链接不属于 GitHub，可从浏览器中的原页继续。'; }
           if (event.phase === 'download') {
             const selected = githubLinkTarget(event.value);
@@ -133,6 +304,7 @@
     <button class="reader-key" onclick={() => void leave()}><Icon name="chevronRight" class="back" size={16} />返回</button>
     <strong title={title}>{title}</strong>
     {#if loading}<span class="reader-light" role="status" aria-label="正在加载"></span>{/if}
+    <button class="reader-key lang-key" class:selected={translated} aria-pressed={translated} title={`将当前正文译成${targetLanguage}`} disabled={preview || loading || !!error || (translating && !translated)} onclick={() => void toggleTranslation(false)}><Icon name={translating ? 'loader' : 'translate'} class={translating ? 'spinning' : ''} size={15} />{translated ? '返回原文' : translating ? '正在翻译…' : '翻译正文'}</button>
     <button class="reader-key" disabled={preview} onclick={() => void external()}><Icon name="external" size={15} />在浏览器打开</button>
   </header>
   {#if notice}
@@ -151,6 +323,7 @@
   {/if}
   <div class="reader-body" bind:this={viewport} aria-busy={loading}>
     {#if error}<div class="empty-state"><p role="alert">{error}</p><button class="reader-key" onclick={() => { opening = open(); }}>重试</button></div>
+    {:else if translated}<article class="translated-article" class:bilingual={translationStyle === 'bilingual'} aria-label="正文译文"><header><h2>{title}</h2><span>{targetLanguage} · {translationStyle === 'bilingual' ? '双语对照' : '译文'}{#if stageHint} · {stageHint}{/if}</span></header>{#if clipped}<p class="field-hint">原页较长，已展示前 48,000 字符的正文译文。</p>{/if}{#if translationStyle === 'bilingual'}{#each translationPairs as pair}<div class="bilingual-pair"><p class="bilingual-source">{pair.source}</p><p class="bilingual-target">{pair.translation}</p></div>{/each}{:else}{#each translationPairs as pair}<p class="reader-paragraph" data-stage={pair.stage}>{pair.translation}</p>{/each}{/if}</article>
     {:else if preview}<div class="empty-state"><p>桌面版会在这里显示 GitHub 原文。</p></div>{/if}
   </div>
 </dialog>
@@ -175,6 +348,15 @@
   .reader-receipt { flex-basis:100%; margin:0; line-height:1.5; overflow-wrap:anywhere; }
   .reader-body { flex:1; min-height:0; margin:0 16px 18px; background:var(--neu-bg); border-radius:var(--r-card); }
   .reader-body .empty-state { height:100%; }
+  .reader-key.selected { color:var(--cobalt); box-shadow:var(--inset); }
+  .translated-article { height:100%; overflow:auto; overscroll-behavior:contain; padding:20px clamp(18px,6vw,84px); color:var(--text); }
+  .translated-article header,.translated-article>p,.bilingual-pair { max-width:74ch; margin:0 auto 0.9em; }
+  .translated-article header span { font-size:12px; color:var(--subtle); }
+  .translated-article p { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.8; margin:0; }
+  .reader-paragraph { margin:0 auto 0.95em !important; }
+  .bilingual-pair { padding-bottom:0.85em; border-bottom:1px solid var(--hairline); }
+  .bilingual-source { color:var(--subtle); font-size:0.95em; }
+  .bilingual-target { margin-top:0.35em !important; padding-left:0.75em; border-left:1px solid color-mix(in srgb,var(--cobalt) 42%,transparent); color:var(--text); }
   .reader-body [role="alert"] { color:var(--danger); }
   @media (prefers-reduced-motion:reduce) { .reader-key:is(:hover,:active):not(:disabled) { transform:none; } }
   @media (forced-colors:active) { .reader-key, dialog.reader { border:1px solid ButtonText; } .reader-light { background:Highlight; } }

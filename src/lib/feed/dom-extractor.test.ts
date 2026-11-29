@@ -65,4 +65,45 @@ describe('actual-page DOM extraction (synthetic website-shape fixtures, not a re
     const result = extract(page('<article id="feed-item-0"><h3>Feed news</h3><a href="/settings/profile">Settings</a><a href="/orgs/sample">Organization</a></article>'), 'https://github.com/dashboard-feed');
     expect(result.items[0].repository).toBeNull(); expect(result.items[0].url).toBe('https://github.com/dashboard-feed');
   });
+  it('strips GitHub feedback menus, tooltips, preference dialogs, See more, Read more and reactions', () => {
+    const html = `
+      <article id="feed-item-0">
+        <header>
+          <a href="/FFmpeg-Builds" data-hovercard-type="user">FFmpeg-Builds</a>
+          <h3 data-testid="feed-item-heading"><a href="/FFmpeg-Builds/FFmpeg-Builds">FFmpeg-Builds/FFmpeg-Builds</a> published 2 releases</h3>
+          <span>·</span><a href="/FFmpeg-Builds/FFmpeg-Builds/releases">See more</a>
+          <a href="/sponsors/FFmpeg-Builds">Sponsor</a>
+          <action-menu>
+            <a href="/orgs/community/discussions">Send feedback</a>
+            <tool-tip>Send feedback</tool-tip>
+          </action-menu>
+          <dialog><h4>Tell us more about your preferences</h4></dialog>
+        </header>
+        <div>
+          <p>Latest Auto-Build Windows x64</p>
+          <a href="/FFmpeg-Builds/FFmpeg-Builds/releases/tag/latest">Read more</a>
+          <div>Contributors +8</div>
+          <tool-tip>Add or remove reactions</tool-tip>
+        </div>
+      </article>
+      <article id="feed-item-1">
+        <header>
+          <h3 data-testid="feed-item-heading"><a href="/yuaotian/antigravity-proxy">yuaotian/antigravity-proxy</a> released</h3>
+          <action-menu><a href="#">Send feedback</a><tool-tip>Send feedback</tool-tip></action-menu>
+          <dialog>Tell us more about your preferences</dialog>
+        </header>
+        <div>
+          <h2><a href="/yuaotian/antigravity-proxy/releases/tag/v2.6.8">v2.6.8</a></h2>
+          <p>New desktop sidecar features</p>
+          <tool-tip>Add or remove reactions</tool-tip>
+        </div>
+      </article>
+    `;
+    const result = extract(page(html), 'https://github.com/dashboard-feed');
+    expect(result.items).toHaveLength(2);
+    expect(result.items[0].summary).toBe('FFmpeg-Builds/FFmpeg-Builds published 2 releases');
+    expect(result.items[0].body).toBe('Latest Auto-Build Windows x64');
+    expect(result.items[1].summary).toBe('yuaotian/antigravity-proxy released v2.6.8');
+    expect(result.items[1].body).toBe('New desktop sidecar features');
+  });
 });

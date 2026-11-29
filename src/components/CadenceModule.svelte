@@ -67,7 +67,7 @@
       <div class="plot" role="img" aria-label={`距上次检查的时长，目标线 ${formatInterval(target)}；${overdue} 项超出目标`}>
         <div class="target-line" style={`bottom:${Math.min(100, (targetHours / scale) * 100)}%`}><span>{formatInterval(target)}</span></div>
         {#each bars as bar (bar.project.id)}
-          <button class="bar" class:over={bar.hours > targetHours} style={`height:${Math.max(3, (bar.hours / scale) * 100)}%`} title={`${bar.project.name} · ${hoursLabel(bar.hours)}`} aria-label={`${bar.project.name}，${hoursLabel(bar.hours)}检查`} onclick={() => onselect?.(bar.project)}></button>
+          <button class="bar" data-repository={bar.project.repo ? `${bar.project.owner}/${bar.project.repo}` : undefined} class:over={bar.hours > targetHours} style={`height:${Math.max(3, (bar.hours / scale) * 100)}%`} title={`${bar.project.name} · ${hoursLabel(bar.hours)}`} aria-label={`${bar.project.name}，${hoursLabel(bar.hours)}检查`} onclick={() => onselect?.(bar.project)}></button>
         {:else}
           <p class="plot-empty">{projects.length ? '资源尚未检查' : '添加资源后显示检查时效'}</p>
         {/each}

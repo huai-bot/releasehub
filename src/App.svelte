@@ -12,6 +12,9 @@
   import InstallConfirmation from './components/InstallConfirmation.svelte';
   import Icon from './components/Icon.svelte';
   import Sidebar from './components/Sidebar.svelte';
+  import AssistantDock from './components/AssistantDock.svelte';
+  import { validateCommand, type AppCommand } from './lib/app-command';
+  import RepositoryContextMenu from './components/RepositoryContextMenu.svelte';
   import Modal from './components/Modal.svelte';
   import ProjectDetail from './components/ProjectDetail.svelte';
   import BackupManagement from './components/BackupManagement.svelte';
@@ -82,6 +85,8 @@
   const showingDetails = $derived(selectedProject !== null && ['home', 'library', 'updates'].includes(page));
   const pageLabels: Record<Page, string> = { home: '首页', library: '资源库', updates: '可更新', downloads: '下载', github: 'GitHub', trainers: '风灵月影', agent: 'AI 连接', settings: '设置' };
 
+  let addSource = $state<'github' | 'local'>('github');
+  let addingLocal = $state(false);
   let addRepository = $state('');
   let addMode = $state<ManagementMode>('software');
   let addChannel = $state<Channel>('stable');
@@ -228,8 +233,10 @@
   function showProjectBackup(project: Project) { openDialog({ kind: 'standaloneBackup', project }); }
   function openProject(id: string) { if (!snapshot?.projects.some((project) => project.id === id)) { notify('这个资源已取消订阅，下载记录仍然保留。', 'warning'); return; } page = 'library'; query = ''; selectedId = id; }
   function openDialog(value: DialogState) { formError = ''; modal = value; }
-  function closeDialog() { if (busy) return; modal = null; formError = ''; importContents = ''; managedRequestId += 1; managedVersions = []; managedError = ''; managedLoading = false; }
-  function showAdd() { addMode = 'software'; addRepository = ''; addChannel = 'stable'; addPreference = 'auto'; addVersion = ''; addPath = ''; addAdvanced = false; openDialog({ kind: 'add' }); }
+  function closeDialog() { if (busy || (modal?.kind === 'add' && addingLocal)) return; modal = null; formError = ''; importContents = ''; managedRequestId += 1; managedVersions = []; managedError = ''; managedLoading = false; }
+  function showAdd() { addSource = 'github'; addMode = 'software'; addRepository = ''; addChannel = 'stable'; addPreference = 'auto'; addVersion = ''; addPath = ''; addAdvanced = false; openDialog({ kind: 'add' }); }
+  function changeAddSource(source: 'github' | 'local') { if (source !== addSource) { addSource = source; formError = ''; } }
+  function showAssistantSettings() { window.dispatchEvent(new Event('releasehub:assistant-settings')); }
   function showMark(project: Project, suggestion?: string) { if (project.managementMode === 'files') return; markVersion = suggestion ?? project.installedVersion ?? ''; markPath = project.installedPath ?? ''; markExecutable = project.executablePath ?? ''; openDialog({ kind: 'mark', project }); }
   function markDownloaded(id: string, version: string) { const project = snapshot?.projects.find((item) => item.id === id); if (project) showMark(project, version); else notify('请先重新订阅这个软件，再记录本机版本。', 'warning'); }
   async function showInstall(download: DownloadRecord) {
@@ -337,10 +344,18 @@
     if (result.added.length) parts.push(`已添加 ${result.added.length} 个本地软件，正在后台识别仓库`);
     if (result.skipped.length) parts.push(`跳过 ${result.skipped.length} 项：${result.skipped[0].reason}`);
     if (parts.length) notify(parts.join('；'), result.skipped.length ? 'warning' : 'success');
+    return result;
   }
   async function pickLocal() {
-    const paths = await operate('pick_local_executables', {}, { refresh: false });
-    if (paths?.length) await addLocal(paths);
+    if (addingLocal || pending.has('add_local_executables')) return;
+    addingLocal = true;
+    try {
+      const paths = await operate('pick_local_executables', {}, { refresh: false });
+      if (!paths?.length) return;
+      const result = await addLocal(paths);
+      if (result?.added.length) { modal = null; navigate('library'); }
+      else if (result?.skipped.length) formError = result.skipped[0].reason;
+    } finally { addingLocal = false; }
   }
   async function setRepository(id: string, address: string | null) {
     if (address && !parseRepository(address)) { formError = '请输入有效的 GitHub 仓库链接，或“作者/仓库名”。'; return false; }
@@ -423,6 +438,32 @@
     const result = await operate('get_agent_diagnostic', { projectId }, { refresh: false });
     if (result) await copy(JSON.stringify(result, null, 2));
   }
+  async function executeAppCommand(input: AppCommand): Promise<string> {
+    if (page !== 'agent' || modal || readerUrl || busy || !snapshot) throw new Error('请关闭当前操作，然后重新执行命令。');
+    const command = validateCommand(input);
+    switch (command.action) {
+      case 'find':
+        await navigate('library'); selectedId = null; query = command.query;
+        return `已在资源库查找「${command.query}」。`;
+      case 'theme':
+        if (!await saveSettings({theme:command.theme})) throw new Error(operationError || '外观设置未保存。');
+        return preview ? '预览中的外观已切换。' : '外观设置已保存。';
+      case 'check_updates': {
+        if (preview) throw new Error('界面预览不会联网检查更新，请在桌面版中执行。');
+        if (pending.has('check_updates')) throw new Error('已有更新检查正在进行。');
+        const result = await operate('check_updates', {allowAutoDownload:false});
+        if (!result) throw new Error(operationError || '更新检查未完成。');
+        return `已检查 ${result.checked} 项，发现 ${result.updates} 项更新${result.errors ? `，有 ${result.errors} 项未能检查` : ''}。`;
+      }
+      case 'subscribe': {
+        if (isSubscribed(command.repository, snapshot.projects)) return `${command.repository} 已在资源库中。`;
+        if (preview) throw new Error('界面预览不会写入订阅，请在桌面版中执行。');
+        const project = await operate('add_project', {input:{repository:command.repository,channel:'stable',preference:'auto',managementMode:'software'}}, {key:`github-add:${command.repository.toLowerCase()}`});
+        if (!project) throw new Error(operationError || '没有添加订阅，请稍后重试。');
+        return `已将 ${project.owner}/${project.repo} 加入资源库。`;
+      }
+    }
+  }
   async function getIntegration(): Promise<AgentIntegration | null> { return preview ? null : dispatch('get_agent_integration', {}); }
   async function addGithubRepository(repository: GithubRepository): Promise<boolean> {
     if (preview) { previewNotice(); return false; }
@@ -481,6 +522,10 @@
     readerUrl = target.url;
   }
   async function copy(text: string) { try { await navigator.clipboard.writeText(text); notify('已复制到剪贴板。'); } catch { notify('剪贴板不可用，请选择文本后按 Ctrl+C 复制。', 'warning'); } }
+  async function copyRepository(url: string) {
+    try { await navigator.clipboard.writeText(url); notify('仓库链接已复制。'); }
+    catch { notify('复制仓库链接失败：无法访问剪贴板。请重试。', 'danger'); }
+  }
   async function exportFile() { const result = await operate('export_library_file', {}, { refresh: false }); if (result) notify(`订阅与备注已导出到 ${result.path}。`); }
   async function importFile() { const result = await operate('import_library_file', {}); if (result) notify(`已导入 ${result.imported} 项订阅、${result.notesImported} 条备注，跳过 ${result.skipped} 项重复订阅。`); }
   async function copyExport() { const result = await operate('export_library', {}, { refresh: false }); if (result !== undefined) await copy(result); }
@@ -502,7 +547,9 @@
   async function refreshView() { if (preview) { previewNotice(); return; } try { await refreshSnapshot(); operationError = ''; notify('已同步最新本机状态。'); } catch (error) { reportError(error); } }
 
   async function submitAdd(event: SubmitEvent) {
-    event.preventDefault(); formError = '';
+    event.preventDefault();
+    if (addSource !== 'github' || busy) return;
+    formError = '';
     const repository = parseRepository(addRepository);
     if (!repository) { formError = '请输入“作者/仓库”，或完整的 https://github.com/作者/仓库 地址。'; return; }
     const input: AddProjectInput = { repository, managementMode: addMode, channel: addChannel, preference: addPreference, ...(addMode === 'software' && addVersion.trim() ? { installedVersion: addVersion.trim() } : {}), ...(addMode === 'software' && addPath.trim() ? { installedPath: addPath.trim() } : {}) };
@@ -559,7 +606,7 @@
     if (result) { importContents = ''; modal = null; notify(`已导入 ${result.imported} 项订阅、${result.notesImported} 条备注，跳过 ${result.skipped} 项重复订阅。`); }
   }
   async function removeProject(project: Project) { const result = await operate('remove_project', { id: project.id }, { success: '已取消订阅，下载文件和已安装软件保持不变。' }); if (result !== undefined) { modal = null; if (selectedId === project.id) selectedId = null; } }
-  async function hotkeys(event: KeyboardEvent) { if (readerUrl) return; if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && snapshot && !modal && !document.querySelector('dialog[open]')) { event.preventDefault(); if (page === 'trainers') { document.querySelector<HTMLInputElement>('.trainer-toolbar input')?.focus(); return; } const githubSearch = page === 'github' ? document.querySelector<HTMLInputElement>('#github-search') : null; if (githubSearch) { githubSearch.focus(); return; } if (!['library', 'updates', 'downloads'].includes(page)) navigate('library'); await tick(); searchInput?.focus(); } if (event.key === 'Escape' && !modal) selectedId = null; }
+  async function hotkeys(event: KeyboardEvent) { if (readerUrl || event.defaultPrevented || modal || document.querySelector('dialog[open]')) return; if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && snapshot) { event.preventDefault(); if (page === 'trainers') { document.querySelector<HTMLInputElement>('.trainer-toolbar input')?.focus(); return; } const githubSearch = page === 'github' ? document.querySelector<HTMLInputElement>('#github-search') : null; if (githubSearch) { githubSearch.focus(); return; } if (!['library', 'updates', 'downloads'].includes(page)) navigate('library'); await tick(); searchInput?.focus(); } if (event.key === 'Escape') selectedId = null; }
 </script>
 
 <svelte:window onkeydown={hotkeys} />
@@ -569,17 +616,17 @@
   <div class="startup-titlebar"><TitleBar title="ReleaseHub" searchable={false} onerror={reportError} /></div>
   <main class="startup-shell"><div class="startup-brand"><BrandMark size={40} /><strong>ReleaseHub</strong></div><section class="startup-card" aria-live="polite">{#if loading}<span class="startup-icon"><Icon name="loader" class="spinning" size={30} /></span><h1>正在打开工作空间</h1><div class="skeleton-lines"><span></span><span></span><span></span></div>{:else}<span class="startup-icon"><Icon name="disconnected" size={29} /></span><h1>请在桌面程序中继续</h1><p class="startup-error">{startupError || '桌面服务未连接，请重新打开应用。'}</p><button class="button secondary" onclick={() => void initialize()}><Icon name="refresh" size={16} />重新连接桌面服务</button>{#if import.meta.env.DEV && !desktopAvailable()}<div class="preview-gate"><span class="status-badge warning">开发环境 · 示例数据</span><button class="button primary" onclick={() => void enterPreview()}>进入界面预览<Icon name="arrowRight" size={16} /></button></div>{/if}{/if}</section></main>
 {:else}
-  <div class="app-shell"><Sidebar {page} {snapshot} {preview} {busy} onnavigate={navigate} onadd={showAdd} ondata={() => void operate('open_data_directory', {}, { refresh: false })} onreorder={(navigationOrder: WorkspacePage[]) => saveSettings({ navigationOrder })} />
+  <div class="app-shell"><Sidebar {page} {snapshot} {preview} {busy} onnavigate={navigate} onassistantsettings={showAssistantSettings} ondata={() => void operate('open_data_directory', {}, { refresh: false })} onreorder={(navigationOrder: WorkspacePage[]) => saveSettings({ navigationOrder })} />
     <div class="workspace"><TitleBar title={pageLabels[page]} searchable={page !== 'trainers'} bind:query bind:inputElement={searchInput} {busy} {refreshing} onsearch={() => { if (!['library', 'updates', 'downloads'].includes(page)) page = 'library'; }} onrefresh={() => void refreshView()} onerror={reportError} />
       {#if preview}<div class="preview-banner"><Icon name="monitor" size={15} /><strong>界面预览</strong><span>示例版本、账号与状态</span><button onclick={exitPreview}>退出预览<Icon name="close" size={13} /></button></div>{/if}
       {#if operationError}<div class="operation-error" role="alert"><Icon name="alert" size={17} /><span>{operationError}</span><button class="icon-button" aria-label="收起错误提示" onclick={() => operationError = ''}><Icon name="close" size={16} /></button></div>{/if}
       <div class="workspace-content" class:with-details={showingDetails}>{#if visitedLocal.has('home') || page === 'home'}<main class="page-content" id={page === 'home' ? 'main-content' : undefined} hidden={page !== 'home'}><Home {snapshot} {busy} {selectedId} {preview} active={page === 'home'} oninstall={showInstall} onopen={(url) => void openUrl(url)} onGithubAdd={addGithubRepository} onnotice={notify} onGithubLogin={() => void navigate('github')} onpage={navigate} onselect={chooseProject} onadd={showAdd} oncheck={(ids) => void checkUpdates(ids)} ondownload={(project) => void downloadProject(project)} oninterval={saveInterval} /></main>{/if}
       {#if page === 'agent' || page === 'settings'}<main class="page-content" id="main-content">
-        {#if page === 'agent'}<Connections settings={snapshot.settings} runtime={snapshot.runtime} {busy} {preview} onsave={(changes) => void saveSettings(changes)} onintegration={getIntegration} oncopy={(text) => void copy(text)} />
+        {#if page === 'agent'}<Connections onexecute={executeAppCommand} settings={snapshot.settings} runtime={snapshot.runtime} {busy} {preview} onsave={(changes) => void saveSettings(changes)} onintegration={getIntegration} oncopy={(text) => void copy(text)} />
         {:else if page === 'settings'}<SettingsPage settings={snapshot.settings} runtime={snapshot.runtime} {busy} {preview} onsave={saveSettings} onproxy={saveProxy} onproxytest={(proxy, password) => dispatch('test_proxy', { proxy, ...(password === undefined ? {} : { password }) })} onintegration={getIntegration} ongithub={() => navigate('github')} ondata={() => void operate('open_data_directory', {}, { refresh: false })} onexport={() => void exportFile()} onimport={() => void importFile()} ontextimport={() => { importContents = ''; openDialog({ kind: 'import' }); }} oncopyexport={() => void copyExport()} oncopy={(text) => void copy(text)} onopen={(url) => void openUrl(url)} />{/if}
       </main>{/if}
       {#each ['library', 'updates'] as localPage}
-         {#if visitedLocal.has(localPage as Page) || page === localPage}<main class="page-content" id={page === localPage ? 'main-content' : undefined} hidden={page !== localPage}><Library projects={snapshot.projects} readTags={snapshot.readUpdateTags} onMarkRead={markUpdatesRead} onToggleUpdates={toggleUpdates} notes={snapshot.repositoryNotes} sort={snapshot.settings.librarySort ?? 'added'} onsort={(librarySort) => void saveSettings({ librarySort })} softwareOrder={snapshot.settings.librarySoftwareOrder} filesOrder={snapshot.settings.libraryFilesOrder} onreorder={saveLibraryOrder} onpicklocal={pickLocal} onlocal={addLocal} allowDrop={!modal && !readerUrl && !showingDetails} onsettings={project => openDialog({ kind: 'settings', project })} layout={snapshot.settings.libraryLayout ?? 'three'} onlayout={(libraryLayout) => void saveSettings({ libraryLayout })} onnote={showNote} updatesOnly={localPage === 'updates'} active={page === localPage} {query} {selectedId} {busy} onadd={showAdd} onselect={chooseProject} oncheck={(ids) => void checkUpdates(ids)} ondownload={(project) => void downloadProject(project)} onbatchdownload={(projects) => void batchDownload(projects)} onOpen={(project) => void runProject(project)} onFiles={showProjectFiles} onBackup={showProjectBackup} onRepository={(project) => void openUrl(`https://github.com/${project.owner}/${project.repo}`)} /></main>{/if}
+         {#if visitedLocal.has(localPage as Page) || page === localPage}<main class="page-content" id={page === localPage ? 'main-content' : undefined} hidden={page !== localPage}><Library projects={snapshot.projects} readTags={snapshot.readUpdateTags} onMarkRead={markUpdatesRead} onToggleUpdates={toggleUpdates} notes={snapshot.repositoryNotes} sort={snapshot.settings.librarySort ?? 'added'} onsort={(librarySort) => void saveSettings({ librarySort })} softwareOrder={snapshot.settings.librarySoftwareOrder} filesOrder={snapshot.settings.libraryFilesOrder} onreorder={saveLibraryOrder} onlocal={addLocal} onCopyRepository={copyRepository} allowDrop={!modal && !readerUrl && !showingDetails} onsettings={project => openDialog({ kind: 'settings', project })} layout={snapshot.settings.libraryLayout ?? 'three'} onlayout={(libraryLayout) => void saveSettings({ libraryLayout })} onnote={showNote} updatesOnly={localPage === 'updates'} active={page === localPage} {query} {selectedId} {busy} onadd={showAdd} onselect={chooseProject} oncheck={(ids) => void checkUpdates(ids)} ondownload={(project) => void downloadProject(project)} onbatchdownload={(projects) => void batchDownload(projects)} onOpen={(project) => void runProject(project)} onFiles={showProjectFiles} onBackup={showProjectBackup} onRepository={(project) => void openUrl(`https://github.com/${project.owner}/${project.repo}`)} /></main>{/if}
        {/each}
        {#if visitedLocal.has('downloads') || page === 'downloads'}<main class="page-content" id={page === 'downloads' ? 'main-content' : undefined} hidden={page !== 'downloads'}><Downloads installations={snapshot.installations ?? []} onVerify={(id) => void verifyInstallation(id)} onConfirmInstallation={(id) => void confirmInstallation(id)} downloads={snapshot.downloads} {query} {busy} onexternalretry={(download) => showExternalDownload([], download)} onexternalimport={(download) => void importExternalDownload(download)} onretry={(id) => void operate('retry_download', { id }, { success: '已重新加入下载队列。' })} oncancel={(id) => void operate('cancel_download', { id }, { success: '已请求取消下载。' })} oninstall={showInstall} onDelete={(download) => void directDeleteDownload(download)} onfolder={(id) => void operate('open_download', { id }, { refresh: false })} onmark={markDownloaded} onproject={openProject} oncopy={(text) => void copy(text)} onversions={showManagedVersions} /></main>{/if}
        {#if visitedLocal.has('trainers') || page === 'trainers'}<main id={page === 'trainers' ? 'main-content' : undefined} class="page-content trainer-workspace" hidden={page !== 'trainers'}><Trainers {preview} {externalDownloaderName} active={page === 'trainers' && !modal && !readerUrl} /></main>{/if}
@@ -589,11 +636,20 @@
   </div>
 {/if}
 
-{#if readerUrl && snapshot}<GithubReader url={readerUrl} theme={snapshot.settings.theme} {preview} {externalDownloaderName} onclose={() => readerUrl = null} />{/if}
+{#if snapshot}
+  <AssistantDock {page} {preview} settings={snapshot.settings} onsave={saveSettings} blocked={Boolean(modal || readerUrl)} />
+  {#if readerUrl}<GithubReader url={readerUrl} theme={snapshot.settings.theme} targetLanguage={snapshot.settings.translationLanguage ?? '简体中文'} defaultShow={snapshot.settings.translationDefaultShow ?? true} translationStyle={snapshot.settings.translationStyle ?? 'replace'} machineEngine={snapshot.settings.translationMachineEngine ?? 'auto'} reuseCache={snapshot.settings.translationReuseCache ?? true} concurrency={snapshot.settings.translationConcurrency ?? 4} {preview} {externalDownloaderName} onclose={() => readerUrl = null} />{/if}
+{/if}
+<RepositoryContextMenu scope={`${page}:${selectedId ?? ''}:${detailRevision}`} blocked={!snapshot || Boolean(modal || readerUrl)} oncopy={copyRepository} />
 
 {#if modal?.kind === 'add'}
   <Modal title="添加资源" onclose={closeDialog}>
     <form class="modal-form" onsubmit={submitAdd}>
+      <div class="segmented-tabs add-source" role="group" aria-label="资源来源">
+        <button type="button" class:active={addSource === 'github'} aria-pressed={addSource === 'github'} disabled={busy || addingLocal} onclick={() => changeAddSource('github')}><Icon name="github" size={16} />GitHub 仓库</button>
+        <button type="button" class:active={addSource === 'local'} aria-pressed={addSource === 'local'} disabled={busy || addingLocal} onclick={() => changeAddSource('local')}><Icon name="drive" size={16} />本地软件</button>
+      </div>
+      {#if addSource === 'github'}
       <label for="new-repository">GitHub 项目地址 <span class="required-mark">*</span></label>
       <div class="input-leading"><Icon name="github" size={18} /><input id="new-repository" bind:value={addRepository} data-initial-focus placeholder="owner/repo 或 GitHub 链接" required maxlength="500" spellcheck="false" /></div>
       {#if addRepository}<p class={parsedRepository ? 'field-hint success-text' : 'field-hint'}>{parsedRepository ? `将订阅 ${parsedRepository}` : '格式：owner/repo 或 GitHub 链接'}</p>{/if}
@@ -608,8 +664,18 @@
         <button type="button" class="text-button advanced-toggle" aria-expanded={addAdvanced} onclick={() => addAdvanced = !addAdvanced}><Icon name="chevronDown" size={15} />{addAdvanced ? '收起本机版本' : '记录已安装版本'}</button>
         {#if addAdvanced}<div class="advanced-fields"><label>已安装版本<input bind:value={addVersion} placeholder="例如 v1.2.3" maxlength="120" /></label><label>安装位置<div class="input-with-button"><input bind:value={addPath} placeholder="选择软件目录" maxlength="1000" /><button type="button" class="button secondary" disabled={busy} onclick={() => void pickPath('add')}>浏览</button></div></label></div>{/if}
       {:else}<p class="field-hint">单文件 ≤ 4 GB，仅保存不自动安装。</p>{/if}
+      {:else}
+        <p class="field-hint">选择一个或多个 .exe 主程序，追新会在后台尝试识别 GitHub 仓库。也可直接将 .exe 拖入资源库。</p>
+      {/if}
       {#if formError}<p class="field-error" role="alert">{formError}</p>{/if}
-      <div class="modal-footer"><button type="button" class="button secondary" disabled={busy} onclick={closeDialog}>取消</button><button class="button primary" type="submit" disabled={busy || !parsedRepository}><Icon name={busy ? 'loader' : 'plus'} class={busy ? 'spinning' : ''} size={16} />{busy ? '正在添加' : '添加资源'}</button></div>
+      <div class="modal-footer">
+        <button type="button" class="button secondary" disabled={busy || addingLocal} onclick={closeDialog}>取消</button>
+        {#if addSource === 'github'}
+          <button class="button primary" type="submit" disabled={busy || !parsedRepository}><Icon name={busy ? 'loader' : 'plus'} class={busy ? 'spinning' : ''} size={16} />{busy ? '正在添加' : '添加资源'}</button>
+        {:else}
+          <button class="button primary" type="button" disabled={busy || addingLocal || pending.has('add_local_executables')} onclick={() => void pickLocal()}><Icon name={addingLocal ? 'loader' : 'folder'} class={addingLocal ? 'spinning' : ''} size={16} />{addingLocal ? '正在添加' : '选择 .exe 文件'}</button>
+        {/if}
+      </div>
     </form>
   </Modal>
 {:else if modal?.kind === 'publicDownload'}
@@ -656,3 +722,7 @@
 {/if}
 
 <div class="toast-stack" aria-live="polite" aria-atomic="false">{#each toasts as toast (toast.id)}<div class={`toast ${toast.tone}`} role={toast.tone === 'danger' ? 'alert' : 'status'}><Icon name={toast.tone === 'danger' ? 'alert' : toast.tone === 'warning' ? 'info' : toast.tone === 'success' ? 'success' : 'info'} size={19} /><p>{toast.message}</p><button class="icon-button" aria-label="关闭通知" onclick={() => toasts = toasts.filter((item) => item.id !== toast.id)}><Icon name="close" size={14} /></button></div>{/each}</div>
+
+<style>
+  .add-source { margin-bottom: 18px; }
+</style>

@@ -6,7 +6,7 @@
   import { emptyIndex, filterRows, libraryRows, prepareRows, sortRows, type IndexReply, type LibraryIndex } from '../lib/library-index';
   import { moveLibraryOrder, reconcileLibraryOrder, type DropEdge } from '../lib/library-order';
   import type { LibraryLayout, LibrarySort, ManagementMode, Project, RepositoryNote } from '../lib/types';
-  import { canDownloadAsset, hasProjectUpdate, hasUnreadUpdate, isFilesProject, matchesProject, projectPresentation } from '../lib/ui';
+  import { canDownloadAsset, hasProjectUpdate, hasUnreadUpdate, isFilesProject, matchesProject, projectPresentation, repositoryLink } from '../lib/ui';
   import Icon from '../components/Icon.svelte';
   import ProjectCard from '../components/ProjectCard.svelte';
   import UpdatesQueue from '../components/UpdatesQueue.svelte';
@@ -19,7 +19,7 @@
     selectedId,
     busy,
     layout = 'three', sort = 'added', onsort, softwareOrder = [], filesOrder = [], onreorder,
-    onlocal, onpicklocal, allowDrop = true, onsettings,
+    onlocal, allowDrop = true, onsettings,
     notes = [],
     readTags,
     onMarkRead,
@@ -35,6 +35,7 @@
     onFiles,
     onBackup,
     onRepository,
+    onCopyRepository,
   }: {
     projects: Project[];
     updatesOnly?: boolean;
@@ -46,7 +47,7 @@
     sort?: LibrarySort; onsort?: (sort: LibrarySort) => void;
     softwareOrder?: readonly string[]; filesOrder?: readonly string[];
     onreorder?: (kind: ManagementMode, order: string[]) => Promise<boolean>;
-    onpicklocal?: () => void; onlocal?: (paths: string[]) => void; allowDrop?: boolean;
+    onlocal?: (paths: string[]) => void; allowDrop?: boolean;
     onsettings?: (project: Project) => void;
     notes?: RepositoryNote[];
     readTags?: Record<string, string>;
@@ -63,6 +64,7 @@
     onFiles?: (project: Project) => void;
     onBackup?: (project: Project) => void;
     onRepository?: (project: Project) => void;
+    onCopyRepository?: (url: string) => void;
   } = $props();
 
   let resourceType = $state<'all' | 'software' | 'files'>(untrack(() => (updatesOnly ? 'all' : 'software')));
@@ -429,10 +431,10 @@
           <Icon name="refresh" class={busy ? 'spinning' : ''} size={16} />重新检查
         </button>
       {/if}
-      <button class="button primary" onclick={onadd}><Icon name="plus" size={17} />添加资源</button>
+      <button class="button primary" disabled={busy} onclick={onadd}><Icon name="plus" size={17} />添加资源</button>
     </div>
-  {:else if resourceType === 'software' && onpicklocal}
-    <button class="button secondary small" disabled={busy} onclick={onpicklocal} title="也可直接把 .exe 文件拖到资源库"><Icon name="plus" size={15} />添加本地软件</button>
+  {:else}
+    <button class="button primary" disabled={busy} onclick={onadd}><Icon name="plus" size={17} />添加资源</button>
   {/if}
 </div>
 
@@ -606,19 +608,18 @@
             ? '当前没有待更新的资源'
             : `还没有${resourceType === 'files' ? '文件订阅' : '软件'}`}
       </h3>
-      {#if !updatesOnly && resourceType === 'software' && !query}<p>把 .exe 拖到这里，或点“添加本地软件”。</p>{/if}
+      {#if !updatesOnly && resourceType === 'software' && !query}<p>点上方「添加资源」，或直接把 .exe 拖到这里。</p>{/if}
       {#if updatesOnly}
         <button class="button secondary small" disabled={busy} onclick={() => oncheck()}>
           <Icon name="refresh" size={15} />检查全部资源
         </button>
-      {:else}
-        <button class="button primary small" onclick={onadd}><Icon name="plus" size={15} />添加资源</button>
       {/if}
     </div>
   {/if}
 </section>
 
 {#if menu && menuPresentation}
+  {@const copyUrl = menu.project.repo ? repositoryLink(`${menu.project.owner}/${menu.project.repo}`) : null}
   <div
     class="resource-menu"
     bind:this={menuElement}
@@ -664,11 +665,14 @@
         <Icon name="drive" size={16} />管理备份
       </button>
     {/if}
-    {#if menu.project.repo && onRepository}
+    {#if (menu.project.repo && onRepository) || (copyUrl && onCopyRepository)}
       <div class="menu-divider"></div>
-      <button role="menuitem" disabled={busy} onclick={() => perform(onRepository)}>
+      {#if menu.project.repo && onRepository}<button role="menuitem" disabled={busy} onclick={() => perform(onRepository)}>
         <Icon name="github" size={16} />查看 GitHub 仓库
-      </button>
+      </button>{/if}
+      {#if copyUrl && onCopyRepository}<button role="menuitem" onclick={() => { const url = copyUrl; closeMenu(true); if (url) onCopyRepository?.(url); }}>
+        <Icon name="copy" size={16} />复制仓库链接
+      </button>{/if}
     {/if}
     {#if menu.project.repo && onnote}
       <div class="menu-divider"></div>

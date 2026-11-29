@@ -170,7 +170,7 @@
           {#if files.length > 4}<button class="text-button files-more" aria-expanded={showAllFiles} onclick={() => showAllFiles = !showAllFiles}>{showAllFiles ? '收起附件' : `查看全部 ${files.length} 个附件`}<Icon name="chevronDown" size={14} /></button>{/if}
           {#if saveNote}<div class="save-result"><p class="save-feedback" role="status"><Icon name={savedPath ? 'check' : 'info'} size={15} /><span>{saveNote}{savedPath ? ` ${savedPath}` : ''}</span></p>{#if savedPath}<button class="text-button" onclick={() => void reveal()}><Icon name="folder" size={14} />在文件夹中显示</button>{/if}</div>{/if}
         </section>
-        {#if detail.content || detail.summary}<section class="read-section"><h3>官网说明</h3><div class="official-text">{detail.content || detail.summary}</div></section>{/if}
+        {#if detail.content || detail.summary}<section class="read-section"><h3>官网说明</h3><div class="official-text">{#each (detail.content || detail.summary).split(/\r?\n/) as line}{#if line.trim()}<p class="official-line">{line}</p>{:else}<div class="official-gap" aria-hidden="true"></div>{/if}{/each}</div></section>{/if}
       {/if}
     </article>
   {:else}
@@ -265,7 +265,9 @@
   .save-result { display:flex; align-items:center; gap:6px 16px; flex-wrap:wrap; } .save-result .text-button { flex:none; } .save-result .save-feedback { min-width:0; }
   .save-feedback:not(.action-error) { color:var(--subtle); } .no-files { padding:10px 0; color:var(--muted); font-size:13px; }
   .read-section { margin-top:24px; border-top:1px solid var(--hairline); padding:20px 0 12px; }
-  .official-text { white-space:pre-line; overflow-wrap:anywhere; color:var(--subtle); font-size:14px; line-height:1.75; max-width:74ch; margin-top:7px; }
+  .official-text { overflow-wrap:anywhere; color:var(--subtle); font-size:14px; line-height:1.75; max-width:74ch; margin-top:7px; }
+  .official-line { margin:0 0 2px; }
+  .official-gap { height:0.65em; }
   @media (max-width:950px) { .trainer-page { --row-px:8px; --date-col:78px; } .trainer-toolbar { gap:12px; } .game-row, .game-columns { column-gap:10px; } }
   @media (max-width:650px) { .trainer-toolbar form { max-width:none; flex-basis:100%; } .game-row, .game-columns { column-gap:6px; } .page-heading { align-items:flex-start; } }
   @media (forced-colors:active) { .game-row:active, .game-row:hover { outline:1px solid Highlight; } }

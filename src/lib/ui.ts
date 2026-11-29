@@ -172,6 +172,14 @@ export function githubLinkTarget(value: string): { kind: 'repository'; url: stri
   return name ? { kind: 'repository', repository: name, url: safe } : { kind: 'reader', url: safe };
 }
 
+export function repositoryLink(value: string): string | null {
+  const name = value.trim();
+  const repository = /^https:\/\//i.test(name) ? name : parseRepository(name);
+  if (!repository) return null;
+  const target = githubLinkTarget(/^https:\/\//i.test(repository) ? repository : `https://github.com/${repository}`);
+  return target?.kind === 'repository' ? `https://github.com/${target.repository}` : null;
+}
+
 export function trackedAsset(projects: Project[], link: string) {
   const safe = safeGithubUrl(link);
   if (!safe) return null;

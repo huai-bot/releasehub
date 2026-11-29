@@ -66,6 +66,70 @@ impl SecretStore {
         }
     }
 
+    #[cfg(windows)]
+    fn local_blob_target(&self, name: &str) -> String {
+        format!("ReleaseHub.{}.{name}", self.instance_id)
+    }
+
+    #[cfg(windows)]
+    fn local_blob_entry(&self, name: &str) -> Result<keyring::Entry, String> {
+        keyring::Entry::new_with_target(&self.local_blob_target(name), "ReleaseHub", "ReleaseHub")
+            .map_err(|_| "无法访问 Windows 凭据管理器。".into())
+    }
+
+    #[cfg(windows)]
+    pub fn get_local_blob(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        match self.local_blob_entry(name)?.get_secret() {
+            Ok(value) => Ok(Some(value)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(_) => Err("无法读取本机保存的授权，请在设置中重新连接。".into()),
+        }
+    }
+
+    /// Replace one binary record without enabling credential roaming.
+    #[cfg(windows)]
+    pub fn set_local_blob(&self, name: &str, value: Option<&mut [u8]>) -> Result<(), String> {
+        use windows_sys::Win32::Security::Credentials::{
+            CredWriteW, CREDENTIALW, CRED_MAX_CREDENTIAL_BLOB_SIZE, CRED_PERSIST_LOCAL_MACHINE,
+            CRED_TYPE_GENERIC,
+        };
+
+        let Some(value) = value else {
+            return match self.local_blob_entry(name)?.delete_credential() {
+                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+                Err(_) => Err("无法删除本机保存的授权。".into()),
+            };
+        };
+        if value.len() > CRED_MAX_CREDENTIAL_BLOB_SIZE as usize {
+            return Err("连接配置太长，无法保存到 Windows 凭据管理器。".into());
+        }
+        let mut target: Vec<u16> = self.local_blob_target(name).encode_utf16().chain([0]).collect();
+        let mut user: Vec<u16> = "ReleaseHub".encode_utf16().chain([0]).collect();
+        let credential = CREDENTIALW {
+            Type: CRED_TYPE_GENERIC,
+            TargetName: target.as_mut_ptr(),
+            CredentialBlobSize: value.len() as u32,
+            CredentialBlob: value.as_mut_ptr(),
+            Persist: CRED_PERSIST_LOCAL_MACHINE,
+            UserName: user.as_mut_ptr(),
+            ..Default::default()
+        };
+        // CredWriteW copies the blob during this call. Both buffers outlive it.
+        if unsafe { CredWriteW(&credential, 0) } != 0 {
+            Ok(())
+        } else {
+            Err("无法保存到 Windows 凭据管理器。".into())
+        }
+    }
+
+    #[cfg(not(windows))]
+    pub fn get_local_blob(&self, _name: &str) -> Result<Option<Vec<u8>>, String> { Ok(None) }
+
+    #[cfg(not(windows))]
+    pub fn set_local_blob(&self, _name: &str, _value: Option<&mut [u8]>) -> Result<(), String> {
+        Err("此版本仅在 Windows 上保存账户授权。".into())
+    }
+
     #[cfg(not(windows))]
     pub fn get(&self, _name: &str) -> Result<Option<String>, String> {
         let _ = &self.instance_id;

@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-assistant"
+description = "Permit the trusted local main webview to configure and use the text-only assistant. Never grant this permission to a remote or child webview."
+commands.allow = ["assistant_get_config", "assistant_save_config", "assistant_list_models", "assistant_ask", "assistant_translate", "assistant_translate_batch", "assistant_translate_fast", "assistant_cache_lookup", "assistant_cache_save", "assistant_cache_stats", "assistant_cache_clear"]
