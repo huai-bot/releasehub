@@ -486,7 +486,7 @@ mod tests {
         p.installed_path=Some(dir.path().join("fixture-app").to_string_lossy().into_owned());
         p.executable_path=Some(dir.path().join("fixture-app").join("fixture.exe").to_string_lossy().into_owned());
         p.installed_version=Some("1.2.0".into());core.store.put_project(&p).unwrap();
-        let mut settings=core.store.settings().unwrap();settings.auto_download=true;settings.agent_enabled=true;settings.library_layout="list".into();core.store.save_settings(&settings).unwrap();
+        let mut settings=core.store.settings().unwrap();settings.auto_download=true;settings.library_layout="list".into();core.store.save_settings(&settings).unwrap();
         core.set_github_token(Some("private-test-token".into()));let export=core.export_library().unwrap();
         let value:Value=serde_json::from_str(&export).unwrap(); assert_eq!(value["settings"]["libraryLayout"],"list");
         assert!(!export.contains("private-test-token"));assert!(!export.contains("installedPath"));assert!(!export.contains("installedVersion"));
@@ -495,7 +495,7 @@ mod tests {
         assert_eq!(core.import_library(&export).unwrap()["skipped"],1);
         let imported=Core::new(dir.path().join("fresh-import"),true,Arc::new(|_,_|{})).unwrap();
         assert_eq!(imported.import_library(&export).unwrap()["imported"],1);
-        assert!(imported.store.settings().unwrap().auto_download);assert!(!imported.store.settings().unwrap().agent_enabled);assert_eq!(imported.store.settings().unwrap().library_layout,"list");
+        assert!(imported.store.settings().unwrap().auto_download);assert_eq!(imported.store.settings().unwrap().library_layout,"list");
         assert!(!imported.github.token_configured());assert!(imported.store.downloads().unwrap().is_empty());
         let restored=&imported.store.projects().unwrap()[0];assert!(restored.installed_path.is_none());assert!(restored.installed_version.is_none());assert!(restored.executable_path.is_none());
     }

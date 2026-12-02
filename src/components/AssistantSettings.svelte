@@ -7,7 +7,7 @@
   import Modal from './Modal.svelte';
   import Toggle from './Toggle.svelte';
 
-  let { settings, preview, onsave, onclose, onmodelchange, oncacheclear }: { settings: Settings; preview: boolean; onsave: (changes: Partial<Settings>) => Promise<boolean>; onclose: () => void; onmodelchange: () => void; oncacheclear?: () => void } = $props();
+  let { settings, preview, modelOnly = false, onsave, onclose, onmodelchange, oncacheclear }: { settings: Settings; preview: boolean; modelOnly?: boolean; onsave: (changes: Partial<Settings>) => Promise<boolean>; onclose: () => void; onmodelchange: () => void; oncacheclear?: () => void } = $props();
   let language = $state('简体中文'), floating = $state(true), defaultShow = $state(true);
   let style = $state<TranslationStyle>('replace'), machineEngine = $state<MachineEngine>('auto');
   let reuseCache = $state(true), concurrency = $state(4);
@@ -27,7 +27,7 @@
       if (!preview) {
         const [result, stats] = await Promise.all([
           readModel(),
-          readTranslationCacheStats().catch(() => ({ count: 0 })),
+          modelOnly ? Promise.resolve({ count: 0 }) : readTranslationCacheStats().catch(() => ({ count: 0 })),
         ]);
         if (alive) { current = result; endpoint = result.endpoint; model = result.model; cacheCount = stats.count; }
       }
@@ -116,13 +116,13 @@
         current = await saveModel(endpoint.trim(), model.trim(), clearKey ? '' : credential || undefined);
         endpoint = current.endpoint; model = current.model; credential = ''; clearKey = false; onmodelchange();
       }
-      const prefsChanged = language !== (settings.translationLanguage ?? '简体中文')
+      const prefsChanged = !modelOnly && (language !== (settings.translationLanguage ?? '简体中文')
         || floating !== (settings.assistantFloating ?? true)
         || defaultShow !== (settings.translationDefaultShow ?? true)
         || style !== (settings.translationStyle === 'bilingual' ? 'bilingual' : 'replace')
         || machineEngine !== (settings.translationMachineEngine ?? 'auto')
         || reuseCache !== (settings.translationReuseCache ?? true)
-        || concurrency !== clampConcurrency(settings.translationConcurrency);
+        || concurrency !== clampConcurrency(settings.translationConcurrency));
       if (prefsChanged && !await onsave({
         translationLanguage: language,
         assistantFloating: floating,
@@ -137,8 +137,9 @@
   }
 </script>
 
-<Modal title="翻译设置" onclose={() => { if (!busy) onclose(); }}>
+<Modal title={modelOnly ? '模型设置' : '翻译设置'} onclose={() => { if (!busy) onclose(); }}>
   <form class="modal-form assistant-settings" onsubmit={save}>
+    {#if !modelOnly}
     <div class="pref-line"><label for="assistant-language">译成</label><select id="assistant-language" bind:value={language} disabled={busy}>{#each languages as l}<option value={l}>{l}</option>{/each}</select></div>
     <div class="pref-line">
       <label for="assistant-style">显示样式</label>
@@ -174,6 +175,9 @@
     <p class="hint pref-hint">开启「快速机翻」后，页面会按从上到下顺序先用谷歌或微软极速机翻上屏，AI 译文按分包返回后再逐段无缝替换，浏览上方时下方也能先看机翻。</p>
     <h3>AI 精翻与提问模型</h3>
     <p class="hint">连接模型后可对机翻结果做 AI 精翻替换，也可在悬浮助手中直接提问；未连接模型时仍可使用快速机翻。</p>
+    {:else}
+      <p class="hint">使用支持 OpenAI 兼容工具调用的模型。此连接也供追新的阅读助手使用。</p>
+    {/if}
     <fieldset class="model-fields" disabled={preview || loading || busy || failed}>
       <label for="assistant-endpoint">服务地址<input id="assistant-endpoint" type="url" value={endpoint} oninput={(event) => changeEndpoint(event.currentTarget.value)} placeholder="http://127.0.0.1:11434/v1" spellcheck="false" autocomplete="off" maxlength="1024" /></label>
       <label for="assistant-credential">API 密钥 <span>本地服务可留空</span><input id="assistant-credential" type="password" value={credential} oninput={(event) => changeCredential(event.currentTarget.value)} disabled={clearKey} autocomplete="new-password" maxlength="1024" placeholder={savedKeyAtAddress ? '已保存 · 留空保留' : '输入服务提供的密钥'} /></label>

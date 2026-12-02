@@ -45,33 +45,107 @@ beforeEach(() => {
 });
 afterEach(async () => { await cleanup?.(); target.remove(); });
 
-describe('app command confirmation', () => {
-  it('shows the model proposal before dispatching, cancels stale plans, and bounds update checks to checking only', async () => {
+describe('assistant workspace', () => {
+  it('sends only the native approval ID, rejects a proposal, and requires explicit full permission', async () => {
     const snapshot = createPreviewSnapshot(); snapshot.settings.startupPage = 'agent';
-    const bridge = mocks.dispatch.mockImplementation(async (action: string) => {
+    const operation = { title: '检查全部更新', detail: '只检查，不自动下载。' };
+    const model = vi.spyOn(await import('../src/lib/assistant'), 'readModel').mockResolvedValue({ endpoint: 'https://model.example.test/v1', model: 'fixture', credentialConfigured: false });
+    mocks.dispatch.mockImplementation(async (action, payload) => {
       if (action === 'snapshot') return structuredClone(snapshot);
-      if (action === 'add_project') return { ...snapshot.projects[0], owner:'example',repo:'tool' };
-      if (action === 'check_updates') return { checked:2,updates:1,errors:0,unreadUpdates:1 };
-      return null;
+      if (action === 'assistant_workspace_permission') return 'confirm';
+      if (action === 'assistant_workspace_set_permission') return payload.permission;
+      if (action === 'assistant_workspace_step') {
+        if (payload.request.step === 'send') return { status: 'confirm', id: 'native-id', operation };
+        if (payload.request.step === 'resolve') return { status: 'stopped', receipt: { operation, ok: false, message: '已拒绝，操作未执行。' } };
+      }
+      throw new Error(`Unexpected action ${action}`);
     });
-    const model = vi.spyOn(await import('../src/lib/assistant'), 'askModel');
     try {
-      const instance = mount(App,{target}); cleanup = async () => {await unmount(instance);}; await settle();
-      const form = target.querySelector('.command-panel form')!;
-      const plan = () => form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
-      model.mockResolvedValue('{"action":"subscribe","repository":"example/tool"}');
-      await input('#command-request','请订阅 example/tool'); plan(); await settle();
-      expect(target.querySelector('.proposal')?.textContent).toContain('订阅 example/tool');
-      expect(model.mock.calls[0]).toHaveLength(1); expect(bridge.mock.calls.some(([a]) => a === 'add_project')).toBe(false);
-      button('取消').click(); await settle(); expect(target.querySelector('.proposal')).toBeNull();
-      plan(); await settle(); button('执行命令').click(); await settle();
-      expect(bridge).toHaveBeenCalledWith('add_project',{input:{repository:'example/tool',channel:'stable',preference:'auto',managementMode:'software'}});
-      button('检查全部更新').click(); await settle(); button('执行命令').click(); await settle();
-      expect(bridge).toHaveBeenCalledWith('check_updates',{allowAutoDownload:false});
-      expect(target.querySelector('.command-panel [role=status]')?.textContent).toContain('发现 1 项更新');
-      let finish!: (s:string)=>void; model.mockImplementationOnce(() => new Promise(resolve => finish = resolve));
-      await input('#command-request','改成深色'); plan(); await settle(); await input('#command-request','我改主意了');
-      finish('{"action":"theme","theme":"dark"}'); await settle(); expect(target.querySelector('.proposal')).toBeNull();
+      const instance = mount(App, { target }); cleanup = async () => { await unmount(instance); }; await settle();
+      await input('#ask-releasehub', '检查全部更新');
+      button('发送').click(); await settle();
+      expect(target.querySelector('.pending-operation')?.textContent).toContain(operation.detail);
+      expect(mocks.dispatch).toHaveBeenCalledWith('assistant_workspace_step', { request: { step: 'send', text: '检查全部更新' } });
+      expect(mocks.dispatch.mock.calls.some(([action]) => action === 'check_updates')).toBe(false);
+      button('拒绝').click(); await settle();
+      expect(mocks.dispatch).toHaveBeenCalledWith('assistant_workspace_step', { request: { step: 'resolve', id: 'native-id', approved: false } });
+      expect(target.querySelector('.pending-operation')).toBeNull();
+      expect(target.querySelector('[role="log"]')?.textContent).toContain('已拒绝');
+      button('操作前确认').click(); await settle();
+      const full = [...target.querySelectorAll<HTMLButtonElement>('.mode-key')].find(element => element.textContent?.includes('完全权限'))!;
+      full.click(); await settle(); full.click(); await settle();
+      expect(mocks.dispatch.mock.calls.some(([action]) => action === 'assistant_workspace_set_permission')).toBe(false);
+      button('启用完全权限').click(); await settle();
+      expect(mocks.dispatch).toHaveBeenCalledWith('assistant_workspace_set_permission', { permission: 'full', acknowledged: true });
+      expect(full.getAttribute('aria-pressed')).toBe('true');
+    } finally { model.mockRestore(); }
+  });
+
+  it('runs explicitly submitted commands and selected installers without sending anything to the model', async () => {
+    const snapshot = createPreviewSnapshot(); snapshot.settings.startupPage = 'agent';
+    mocks.dispatch.mockImplementation(async (action, params) => {
+      if (action === 'snapshot') return structuredClone(snapshot);
+      if (action === 'assistant_workspace_permission') return 'confirm';
+      if (action === 'assistant_local_pick') return { id: 'chosen', path: 'C:\\Fixture\\setup.msi' };
+      if (action === 'assistant_local_run') return {
+        status: params.request.kind === 'installer' ? 'launched' : 'exited',
+        exitCode: params.request.kind === 'installer' ? null : 0,
+        stdout: params.request.kind === 'installer' ? '' : '仅本机输出 <b>测试</b>', stderr: '', truncated: false,
+      };
+      throw new Error(`Unexpected action ${action}`);
+    });
+    const instance = mount(App, { target }); cleanup = async () => { await unmount(instance); }; await settle();
+    button('本机操作').click(); await settle();
+    await input('#local-command', 'Write-Output "测试"');
+    expect(mocks.dispatch.mock.calls.some(([a]) => a === 'assistant_local_run')).toBe(false);
+    button('运行命令').click(); await settle();
+    expect(mocks.dispatch).toHaveBeenCalledWith('assistant_local_run', { request: { kind: 'powershell', command: 'Write-Output "测试"' } });
+    expect(target.querySelector('.local-output pre')?.textContent).toBe('仅本机输出 <b>测试</b>');
+    expect(target.querySelector('.local-output pre b')).toBeNull();
+    button('安装程序').click(); await settle();
+    button('选择文件').click(); await settle();
+    expect(mocks.dispatch).toHaveBeenCalledWith('assistant_local_pick', { kind: 'installer' });
+    button('打开安装向导').click(); await settle();
+    expect(mocks.dispatch).toHaveBeenCalledWith('assistant_local_run', { request: { kind: 'installer', id: 'chosen' } });
+    expect(target.querySelector('.local-output')?.textContent).toContain('没有更改已安装版本记录');
+    button('本机脚本').click(); await settle();
+    const scriptPath = '"C:\\Fixture\\check version.ps1"';
+    await input('#local-file-path', scriptPath);
+    expect(mocks.dispatch.mock.calls.filter(([a]) => a === 'assistant_local_run')).toHaveLength(2);
+    button('运行脚本').click(); await settle();
+    expect(mocks.dispatch).toHaveBeenCalledWith('assistant_local_run', { request: { kind: 'scriptPath', path: scriptPath } });
+    expect(mocks.dispatch.mock.calls.some(([a]) => a === 'assistant_workspace_step')).toBe(false);
+  });
+
+  it('shows model text literally and does not continue after a stop request', async () => {
+    const snapshot = createPreviewSnapshot(); snapshot.settings.startupPage = 'agent';
+    const model = vi.spyOn(await import('../src/lib/assistant'), 'readModel').mockResolvedValue({ endpoint: 'https://model.example.test/v1', model: 'fixture', credentialConfigured: false });
+    let finish!: (value: unknown) => void;
+    const waiting = new Promise(resolve => { finish = resolve; });
+    let sent = 0;
+    mocks.dispatch.mockImplementation(async (action) => {
+      if (action === 'snapshot') return structuredClone(snapshot);
+      if (action === 'assistant_workspace_permission') return 'full';
+      if (action === 'assistant_diagnostics_status') return false;
+      if (action === 'assistant_workspace_stop') return null;
+      if (action === 'assistant_workspace_step') return ++sent === 1
+        ? { status: 'reply', text: '<img src=x onerror=alert(0)> 测试内容' }
+        : waiting;
+      throw new Error(`Unexpected action ${action}`);
+    });
+    try {
+      const instance = mount(App, { target }); cleanup = async () => { await unmount(instance); }; await settle();
+      await input('#ask-releasehub', '第一问'); button('发送').click(); await settle();
+      const log = target.querySelector('[role="log"]')!;
+      expect(log.textContent).toContain('<img src=x onerror=alert(0)>');
+      expect(log.querySelector('img')).toBeNull();
+      await input('#ask-releasehub', '第二问'); button('发送').click(); await settle();
+      button('停止').click(); await settle();
+      finish({ status: 'continue', receipt: { operation: { title: '检查', detail: '' }, ok: true, message: '已完成本步。' } }); await settle();
+      expect(mocks.dispatch).toHaveBeenCalledWith('assistant_workspace_stop', { reset: false });
+      expect(mocks.dispatch.mock.calls.filter(([action]) => action === 'assistant_workspace_step')).toHaveLength(2);
+      expect(log.textContent).toContain('已完成本步');
+      expect(log.textContent).toContain('已停止后续步骤');
     } finally { model.mockRestore(); }
   });
 });
@@ -117,20 +191,21 @@ describe('startup and desktop navigation', () => {
     let snapshot = createPreviewSnapshot(); snapshot.settings.startupPage = 'agent';
     mocks.dispatch.mockImplementation(async (action: string, payload: { settings?: Partial<Settings> }) => {
       if (action === 'snapshot') return snapshot;
+      if (action === 'assistant_workspace_permission') return 'confirm';
       if (action === 'save_settings') { snapshot = { ...snapshot, settings: { ...snapshot.settings, ...payload.settings } }; return snapshot.settings; }
       throw new Error(`Unexpected action ${action}`);
     });
     let instance = mount(App, { target }); cleanup = async () => { await unmount(instance); }; await settle();
-    expect(target.querySelector('h1')?.textContent).toBe('AI 连接');
+    expect(target.querySelector('#main-content h1')?.textContent).toBe('AI 助手');
     button('设置').click(); await settle();
     await input('#startup-page', 'library');
     expect(mocks.dispatch).toHaveBeenCalledWith('save_settings', { settings: { startupPage: 'library' } });
-    expect(target.querySelector('h1')?.textContent).toBe('设置');
+    expect(target.querySelector('#main-content h1')?.textContent).toBe('设置');
     button('刷新本机状态').click(); await settle();
-    expect(target.querySelector('h1')?.textContent).toBe('设置');
+    expect(target.querySelector('#main-content h1')?.textContent).toBe('设置');
     await cleanup();
     instance = mount(App, { target }); await settle();
-    expect(target.querySelector('h1')?.textContent).toContain('资源库');
+    expect(target.querySelector('#main-content h1')?.textContent).toContain('资源库');
   });
 
   it('keeps resource filters and search when visiting another page', async () => {

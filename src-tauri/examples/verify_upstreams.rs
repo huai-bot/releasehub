@@ -69,11 +69,7 @@ async fn verify() -> Result<(), String> {
     if !installed_path.starts_with(directory.canonicalize().map_err(|_| "Test directory unavailable")?) {
         return Err("Managed program escaped the isolated test directory".into());
     }
-    // Agent work is coordinated without executing source or dispatching remote builds.
-    let task = core.handle("create_build_task", json!({"projectId":project["id"],"instructions":"Development verification only. Do not build or execute source."})).await?;
-    if task["sourceCommit"].as_str().map_or(true, |sha| sha.len() != 40) { return Err("Build task did not lock a full commit".into()); }
-    core.handle("cancel_build_task", json!({"id":task["id"]})).await?;
     core.set_github_token(None);
-    println!("{}", serde_json::to_string_pretty(&json!({"ok":true,"projects":summary,"downloadVerified":true,"managedZipPrepared":true,"upstreamExecuted":false,"agentTaskPinnedAndCancelled":true})).map_err(|_| "Cannot format summary")?);
+    println!("{}", serde_json::to_string_pretty(&json!({"ok":true,"projects":summary,"downloadVerified":true,"managedZipPrepared":true,"upstreamExecuted":false})).map_err(|_| "Cannot format summary")?);
     Ok(())
 }

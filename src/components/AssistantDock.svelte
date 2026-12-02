@@ -4,6 +4,7 @@
   import {
     askModel,
     lookupTranslationCache,
+    modelChangedEvent,
     readModel,
     saveTranslationCache,
     settingsEvent,
@@ -41,13 +42,14 @@
 
   let dockEl = $state<HTMLDivElement>();
   let open = $state(false), configuring = $state(false), question = $state(''), withContext = $state(true);
+  let modelOnly = $state(false);
   let answer = $state(''), asking = $state(false), askError = $state('');
   let translated = $state(false), translating = $state(false), progress = $state(''), translationError = $state('');
   let manualOriginal = $state(false), modelReady = $state(false);
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pendingIncremental = false;
 
-  const canAutoRun = $derived((preview || isTauri()) && (modelReady || machineEngine !== 'off'));
+  const canAutoRun = $derived(page !== 'agent' && (preview || isTauri()) && (modelReady || machineEngine !== 'off'));
 
   function clearTimer() {
     if (timer) { clearTimeout(timer); timer = null; }
@@ -116,7 +118,7 @@
     void refreshModelState().then(() => {
       if (defaultShow && !manualOriginal) scheduleAuto(30, false);
     });
-    const showSettings = () => { configuring = true; };
+    const showSettings = (event: Event) => { modelOnly = (event as CustomEvent<{ modelOnly?: boolean }>).detail?.modelOnly === true; configuring = true; };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !configuring && open) open = false; };
     const isInternalNode = (node: Node | null) => {
       if (!node) return false;
@@ -175,6 +177,7 @@
   }
 
   function changedModel() {
+    window.dispatchEvent(new Event(modelChangedEvent));
     reader.clear();
     pageReset();
     askError = '';
@@ -292,11 +295,11 @@
     }
   }
 </script>
-{#if !blocked && (settings.assistantFloating ?? true)}
+{#if !blocked && page !== 'agent' && (settings.assistantFloating ?? true)}
   <div class="assistant-dock" bind:this={dockEl}>
     {#if open}
       <section class="assistant-panel" aria-label="阅读助手">
-        <header><span class="assistant-mark"><Icon name="agent" size={16} /></span><h2>阅读助手</h2><button type="button" class="icon-button" aria-label="翻译设置" onclick={() => configuring = true}><Icon name="settings" size={16} /></button><button type="button" class="icon-button" aria-label="关闭阅读助手" onclick={() => open = false}><Icon name="close" size={16} /></button></header>
+        <header><span class="assistant-mark"><Icon name="agent" size={16} /></span><h2>阅读助手</h2><button type="button" class="icon-button" aria-label="翻译设置" onclick={() => { modelOnly = false; configuring = true; }}><Icon name="settings" size={16} /></button><button type="button" class="icon-button" aria-label="关闭阅读助手" onclick={() => open = false}><Icon name="close" size={16} /></button></header>
         <div class="reader-controls"><span><Icon name="translate" size={15} />{language} · {style === 'bilingual' ? '双语' : '替换'}</span><div class="view-switch" role="group" aria-label="正文语言"><button type="button" class:active={!translated && !translating} onclick={showOriginal}>原文</button><button type="button" class:active={translated || translating} disabled={translating} onclick={() => { manualOriginal = false; void translatePage(false, false); }}>译文</button></div></div>
         {#if progress}<p class="hint" role="status">{progress}</p>{/if}
         {#if translationError}<p class="error-banner" role="alert">{translationError}</p>{/if}
@@ -308,7 +311,7 @@
     <button type="button" class="assistant-trigger" class:active={open || translated} aria-label="打开阅读助手" aria-expanded={open} onclick={() => void openPanel()}><Icon name="agent" size={20} /></button>
   </div>
 {/if}
-{#if configuring && !blocked}<AssistantSettings {settings} {preview} {onsave} onmodelchange={changedModel} oncacheclear={clearedCache} onclose={() => configuring = false} />{/if}
+{#if configuring && !blocked}<AssistantSettings {settings} {preview} {modelOnly} {onsave} onmodelchange={changedModel} oncacheclear={clearedCache} onclose={() => { configuring = false; modelOnly = false; }} />{/if}
 <style>
   .assistant-dock{position:fixed;right:24px;bottom:22px;z-index:55;display:flex;flex-direction:column;align-items:flex-end;gap:14px;pointer-events:none}.assistant-dock>*{pointer-events:auto}.assistant-trigger,.assistant-panel,.view-switch button{background:var(--neu-bg);color:var(--text)}.assistant-trigger{display:grid;place-items:center;width:46px;height:46px;border:0;border-radius:50%;box-shadow:var(--raise);transition:transform 200ms var(--spring),box-shadow 160ms}.assistant-trigger:hover{transform:translateY(-2px)}.assistant-trigger.active,.assistant-trigger:active{color:var(--cobalt);box-shadow:var(--inset)}.assistant-panel{width:min(346px,calc(100vw - 32px));max-height:calc(100dvh - 114px);overflow:auto;overscroll-behavior:contain;border-radius:var(--r-card);box-shadow:var(--raise);border:1px solid var(--hairline);padding:18px 20px 19px;animation:arrive 200ms var(--spring-soft)}.assistant-panel header,.reader-controls,.send-line,.reader-controls>span,.view-switch{display:flex;align-items:center}.assistant-panel header{gap:8px}.assistant-mark{display:grid;place-items:center;color:var(--subtle)}.assistant-panel h2{flex:1;font-size:17px;line-height:1.4}.assistant-panel .icon-button{height:30px;width:30px}.reader-controls,.send-line{justify-content:space-between;gap:10px}.reader-controls{margin:14px 0 16px;padding-bottom:14px;border-bottom:1px solid var(--hairline)}.reader-controls>span{gap:7px;color:var(--subtle);font-size:13px}.view-switch{gap:4px}.view-switch button{padding:6px 12px;border-radius:var(--r-key);font:inherit;font-size:13px}.view-switch button.active{color:var(--cobalt);box-shadow:var(--inset-sm);opacity:1}.assistant-panel form>label,.reply strong{font-size:13px;font-weight:600}.assistant-panel textarea{width:100%;min-height:64px;margin:7px 0 10px;resize:vertical;font:inherit;font-size:14px}.send-line label{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--subtle)}.reply{border-bottom:1px solid var(--hairline);padding-bottom:14px;margin-bottom:14px}.reply p{margin-top:6px;white-space:pre-wrap;font-size:14px;line-height:1.6}.assistant-dock .hint,.assistant-dock .error-banner{margin-bottom:12px;font-size:13px}
 </style>

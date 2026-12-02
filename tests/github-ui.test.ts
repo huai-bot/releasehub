@@ -4,9 +4,8 @@ import Github from '../src/pages/Github.svelte';
 import GithubReader from '../src/components/GithubReader.svelte';
 import type { ReaderEvent } from '../src/lib/bridge';
 import { feedState } from '../src/lib/feed-state';
-import AiConnection from '../src/components/AiConnection.svelte';
 import App from '../src/App.svelte';
-import { createPreviewGithubDetail, createPreviewGithubStatus, createPreviewAgentIntegration } from '../src/lib/github-preview';
+import { createPreviewGithubDetail, createPreviewGithubStatus } from '../src/lib/github-preview';
 import { createPreviewSnapshot } from '../src/lib/preview';
 import { previewFeed } from '../src/lib/feed/preview';
 import { GITHUB_DEVICE_URL, githubAvatarUrl, isSubscribed, repositoryEditError } from '../src/lib/github';
@@ -480,56 +479,6 @@ describe('GitHub scoped UI, synthetic accounts only', () => {
     expect(target.textContent).toContain('repo 权限允许读写公开与私有仓库');
     expect(dispatchMock.mock.calls.some(([action]) => action === 'github_login')).toBe(false);
     await click('授权私有仓库（repo）'); expect(dispatchMock).toHaveBeenCalledWith('github_login', { privateRepositories: true });
-  });
-
-  describe('AiConnection information sharing', () => {
-    it('starts off and copies all five platform formats plus the same-executable CLI command', async () => {
-      const snapshot = createPreviewSnapshot(); const config = createPreviewAgentIntegration();
-      const onintegration = vi.fn(async () => config); const onsave = vi.fn();
-      let instance = mount(AiConnection, { target, props: { settings: snapshot.settings, runtime: snapshot.runtime, busy: false, preview: false, onsave, onintegration, oncopy } });
-      cleanup = async () => { await unmount(instance); }; await settle();
-      expect(onintegration).not.toHaveBeenCalled(); expect(target.querySelector('[role="switch"]')!.getAttribute('aria-checked')).toBe('false');
-      await click('开启软件资料连接'); expect(onsave).toHaveBeenLastCalledWith({ agentEnabled: true });
-      await cleanup();
-      instance = mount(AiConnection, { target, props: { settings: { ...snapshot.settings, agentEnabled: true }, runtime: { ...snapshot.runtime, agent: { ...snapshot.runtime.agent, enabled: true } }, busy: false, preview: false, onsave, onintegration, oncopy } }); await settle();
-      expect(onintegration).toHaveBeenCalledOnce(); expect(button('通用 JSON').getAttribute('aria-pressed')).toBe('true');
-      for (const [label, value] of [['通用 JSON', config.genericConfig], ['Claude', config.claudeConfig], ['Codex', config.codexConfig], ['Cursor', config.cursorConfig], ['VS Code', config.vscodeConfig]]) {
-        await click(label); await click('复制配置'); expect(oncopy).toHaveBeenLastCalledWith(value);
-        expect(target.querySelector<HTMLTextAreaElement>('#mcp-client-config')!.value).toBe(value);
-      }
-      target.querySelector<HTMLDetailsElement>('.connection-detail')!.open = true;
-      await click('复制查询命令'); expect(oncopy).toHaveBeenLastCalledWith(`${config.cliCommand} list --json`);
-      expect(target.textContent).toContain('仅本机');
-      expect(target.querySelector('input[type="password"]')).toBeNull(); expect(target.textContent).not.toContain('重新生成密钥');
-    });
-
-    it('retries unavailable configuration and validates the local port before saving', async () => {
-      const snapshot = createPreviewSnapshot(); const onsave = vi.fn();
-      const onintegration = vi.fn().mockRejectedValueOnce(new Error('连接未就绪，请重新读取。')).mockResolvedValue(createPreviewAgentIntegration());
-      const instance = mount(AiConnection, { target, props: { settings: { ...snapshot.settings, agentEnabled: true }, runtime: { ...snapshot.runtime, agent: { ...snapshot.runtime.agent, enabled: true } }, busy: false, preview: false, onsave, onintegration, oncopy } });
-      cleanup = async () => { await unmount(instance); }; await settle();
-      expect(target.querySelector('[role="alert"]')!.textContent).toContain('连接未就绪');
-      await click('重新读取'); expect(onintegration).toHaveBeenCalledTimes(2); expect(button('复制配置').disabled).toBe(false);
-      target.querySelector<HTMLDetailsElement>('.connection-advanced')!.open = true;
-      await input('#ai-agent-port', '80'); target.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await settle();
-      expect(onsave).not.toHaveBeenCalled(); expect(target.querySelector('#agent-port-error')!.textContent).toContain('1024 到 65535');
-      await input('#ai-agent-port', '47832'); target.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await settle();
-      expect(onsave).toHaveBeenCalledWith({ agentPort: 47832 }); expect(target.querySelector('#agent-port-error')).toBeNull();
-    });
-
-    it('keeps preview controls inert and drops a configuration response after unmount', async () => {
-      const snapshot = createPreviewSnapshot(); const onintegration = vi.fn(async () => createPreviewAgentIntegration()); const onsave = vi.fn();
-      let instance = mount(AiConnection, { target, props: { settings: snapshot.settings, runtime: snapshot.runtime, busy: false, preview: true, onsave, onintegration, oncopy } });
-      cleanup = async () => { await unmount(instance); }; await settle();
-      expect(button('开启软件资料连接').disabled).toBe(true); expect(button('应用').disabled).toBe(true);
-      await click('查看配置示例'); expect(onintegration).not.toHaveBeenCalled();
-      expect(button('复制配置').disabled).toBe(true); expect(target.querySelector<HTMLTextAreaElement>('#mcp-client-config')!.value).toContain('releasehub-mcp.exe');
-      await cleanup(); const late = deferred<ReturnType<typeof createPreviewAgentIntegration>>();
-      instance = mount(AiConnection, { target, props: { settings: { ...snapshot.settings, agentEnabled: true }, runtime: { ...snapshot.runtime, agent: { ...snapshot.runtime.agent, enabled: true } }, busy: false, preview: false, onsave, onintegration: () => late.promise, oncopy } }); await settle();
-      expect(target.querySelector('[role="status"]')!.textContent).toContain('正在准备');
-      await cleanup(); cleanup = null; late.resolve(createPreviewAgentIntegration()); await settle();
-      expect(target.textContent).toBe(''); expect(oncopy).not.toHaveBeenCalled();
-    });
   });
 
   it('retains the visited Stars workspace, filters, details and loaded pages without another request', async () => {

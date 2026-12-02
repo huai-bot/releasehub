@@ -7,12 +7,5 @@ fn main() {
     println!("cargo:rustc-env=RELEASEHUB_GITHUB_CLIENT_ID={}", client_id.trim());
     println!("cargo:rerun-if-changed=icons/icon.ico");
     println!("cargo:rerun-if-changed=icons/source.svg");
-    // A stale developer tools directory must not silently re-bundle gh or local data.
-    if let Ok(entries) = std::fs::read_dir("tools") {
-        for entry in entries.flatten() {
-            assert!(entry.file_name() == "releasehub-mcp.exe" && entry.file_type().is_ok_and(|kind| kind.is_file()),
-                "tools may contain only the public releasehub-mcp.exe connector; remove stale build resources before packaging");
-        }
-    }
     tauri_build::build()
 }

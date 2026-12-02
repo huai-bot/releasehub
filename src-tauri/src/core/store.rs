@@ -1,4 +1,4 @@
-use super::models::{now, BackupRecord, InstallJournal, BuildTask, DownloadRecord, Project, RepositoryNote, Settings, UpdateVersion};
+use super::models::{now, BackupRecord, InstallJournal, DownloadRecord, Project, RepositoryNote, Settings, UpdateVersion};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{de::DeserializeOwned, Serialize};
 use std::{path::Path, sync::Mutex};
@@ -150,7 +150,7 @@ impl Store {
         self.mutate_record("projects", id, invalidate_installation, f)
     }
     fn mutate_record<T: Serialize + DeserializeOwned>(&self, table: &str, id: &str, invalidate_installation: bool, f: impl FnOnce(&mut T) -> Result<(), String>) -> Result<T, String> {
-        if !["projects", "downloads", "tasks"].contains(&table) { return Err("数据类型无效".into()); }
+        if !["projects", "downloads"].contains(&table) { return Err("数据类型无效".into()); }
         let mut db = self.db.lock().map_err(storage_error)?;
         let tx = db.transaction().map_err(storage_error)?;
         let json: Option<String> = tx.query_row(&format!("SELECT json FROM {} WHERE id=?1", table), [id], |r| r.get(0)).optional().map_err(storage_error)?;
@@ -349,9 +349,6 @@ impl Store {
     pub fn set_digest(&self, id: &str, digest: Option<&str>) -> Result<(), String> {
         self.db.lock().map_err(storage_error)?.execute("INSERT INTO download_digests(id,digest) VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET digest=excluded.digest", params![id, digest]).map_err(storage_error)?; Ok(())
     }
-    pub fn tasks(&self) -> Result<Vec<BuildTask>, String> { self.list("tasks") }
-    pub fn task(&self, id: &str) -> Result<BuildTask, String> { self.get("tasks", id) }
-    pub fn put_task(&self, task: &BuildTask) -> Result<(), String> { self.put("tasks", &task.id, task) }
     pub fn repository_notes(&self) -> Result<Vec<RepositoryNote>, String> {
         let db = self.db.lock().map_err(storage_error)?;
         let mut stmt = db.prepare("SELECT repository,name,description,updated_at FROM repository_notes ORDER BY repository").map_err(storage_error)?;
@@ -401,7 +398,18 @@ impl Store {
     pub fn settings(&self) -> Result<Settings, String> {
         let db = self.db.lock().map_err(storage_error)?;
         let json: Option<String> = db.query_row("SELECT json FROM preferences WHERE id='settings'", [], |r| r.get(0)).optional().map_err(storage_error)?;
-        let mut settings:Settings=match json { Some(j) => serde_json::from_str(&j).map_err(storage_error)?, None => Settings::default() };
+        let mut settings: Settings = match json {
+            Some(raw) => {
+                let mut saved: serde_json::Value = serde_json::from_str(&raw).map_err(storage_error)?;
+                // Historical preferences must open without reviving the removed HTTP listener.
+                if let Some(map) = saved.as_object_mut() {
+                    map.remove("agentEnabled");
+                    map.remove("agentPort");
+                }
+                serde_json::from_value(saved).map_err(storage_error)?
+            }
+            None => Settings::default(),
+        };
         settings.external_downloader.migrate_legacy_ab();
         settings.validate()?;Ok(settings)
     }
@@ -478,6 +486,25 @@ mod tests {
         assert!(Store::new(&path).is_err());
         let db=Connection::open(path).unwrap();assert_eq!(db.pragma_query_value(None,"user_version",|r|r.get::<_,i64>(0)).unwrap(),2);
         let json:String=db.query_row("SELECT json FROM projects WHERE id='bad'",[],|r|r.get(0)).unwrap();assert!(!json.contains("managementMode"));
+    }
+    #[test]
+    fn retired_connection_is_ignored_without_removing_legacy_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("releasehub.sqlite3");
+        let old = Store::new(&path).unwrap();
+        let mut prefs = serde_json::to_value(Settings::default()).unwrap();
+        prefs["agentEnabled"] = serde_json::json!(true);
+        prefs["agentPort"] = serde_json::json!(47831);
+        prefs["theme"] = serde_json::json!("dark");
+        old.put("preferences", "settings", &prefs).unwrap();
+        old.put("tasks", "old-task", &serde_json::json!({"status":"queued"})).unwrap();
+        drop(old);
+        let new = Store::new(&path).unwrap();
+        let prefs = serde_json::to_value(new.settings().unwrap()).unwrap();
+        assert_eq!(prefs["theme"], "dark");
+        assert!(prefs.get("agentEnabled").is_none() && prefs.get("agentPort").is_none());
+        let preserved: serde_json::Value = new.get("tasks", "old-task").unwrap();
+        assert_eq!(preserved["status"], "queued");
     }
     #[test] fn settings_roundtrip() {
         let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("db.sqlite"); let mut store = Store::new(&path).unwrap();

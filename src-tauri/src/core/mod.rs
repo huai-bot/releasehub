@@ -1,3 +1,5 @@
+pub(crate) mod assistant_tools;
+pub(crate) mod local_tasks;
 mod models;
 mod store;
 mod network;
@@ -12,10 +14,11 @@ mod update;
 mod library;
 mod local_apps;
 pub(crate) mod release_links;
-mod tasks;
 
 use models::*;
 pub use models::{InstallationCheck, RepositoryNote};
+#[cfg(test)]
+pub(crate) use models::{test_project, Release};
 pub(crate) use external_downloads::{ExternalSendOutcome, PublicDownload};
 use crate::proxy::ProxyState;
 use serde_json::{json, Value};
@@ -112,10 +115,9 @@ impl Core {
                         } else { p.file_status = None; }
                     }
                     Ok(json!({"projects": projects, "readUpdateTags": core.store.current_read_tags()?, "downloads": downloads, "installations": core.store.installations(None)?,
-                        "buildTasks": core.store.tasks()?, "repositoryNotes": core.store.repository_notes()?, "settings": core.store.settings()?,
+                        "repositoryNotes": core.store.repository_notes()?, "settings": core.store.settings()?,
                         "runtime": {"appVersion": env!("CARGO_PKG_VERSION"), "dataDir": core.data_dir.to_string_lossy(),
-                            "portable": core.portable, "githubTokenConfigured": core.github.token_configured(),
-                            "agent": {"enabled": false, "address": null, "tokenConfigured": false, "error": null}}}))
+                            "portable": core.portable, "githubTokenConfigured": core.github.token_configured()}}))
                 }).await.map_err(|_| "读取资源库的后台任务未能完成。")?
             },
             "add_local_executables" => output(self.add_local_executables(decode(payload["paths"].clone())?).await?),
@@ -220,11 +222,6 @@ impl Core {
             }
             "export_library" => Ok(Value::String(self.export_library()?)),
             "import_library" => self.import_library(&text(&payload, "contents", 1024 * 1024)?),
-            "create_build_task" => output(self.create_build_task(&payload).await?),
-            "cancel_build_task" => output(self.cancel_build_task(&text(&payload, "id", 128)?)?),
-            "list_build_tasks" => output(self.store.tasks()?),
-            "claim_build_task" => output(self.claim_build_task(&text(&payload, "id", 128)?, &text(&payload, "agentName", 100)?)?),
-            "update_build_task" => output(self.update_build_task(&payload)?),
             _ => Err("不支持此操作".into()),
         }
     }

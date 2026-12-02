@@ -74,10 +74,9 @@ try {
     }
     await nav('设置');
     await check('settings-soft-dark');
-    await nav('AI 连接');
-    await page.getByRole('button', { name: '查看配置示例', exact: true }).click();
-    await page.locator('#mcp-client-config').waitFor();
-    await check('mcp-dark');
+    await nav('AI 助手');
+    await page.getByRole('heading', { name: 'AI 助手', exact: true }).waitFor();
+    await check('assistant-dark');
     await nav('GitHub');
     await page.getByRole('tab', { name: '首页动态', exact: true }).click();
     await page.locator('.feed-list').waitFor();

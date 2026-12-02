@@ -2,20 +2,19 @@
   import { onMount } from 'svelte';
   import { dispatch } from '../lib/bridge';
   import { formatBytes, readableError } from '../lib/ui';
-  import type { AgentIntegration, GithubCacheStats, GithubTab, ProxySettings as ProxyConfig, ProxyTestResult, RuntimeInfo, Settings, Theme, WorkspacePage } from '../lib/types';
+  import type { GithubCacheStats, GithubTab, ProxySettings as ProxyConfig, ProxyTestResult, RuntimeInfo, Settings, Theme, WorkspacePage } from '../lib/types';
   import { defaultNavigationOrder, githubTabs, workspacePages } from '../lib/navigation';
   import Icon from '../components/Icon.svelte';
   import BrandMark from '../components/BrandMark.svelte';
   import Toggle from '../components/Toggle.svelte';
-  import AiConnection from '../components/AiConnection.svelte';
   import ProxySettings from '../components/ProxySettings.svelte';
   import ExternalDownloadSettings from '../components/ExternalDownloadSettings.svelte';
-  let { settings, runtime, busy, preview, onsave, onproxy, onproxytest, onintegration, ongithub, ondata, onexport, onimport, ontextimport, oncopyexport, oncopy, onopen }: {
+  let { settings, runtime, busy, preview, onsave, onproxy, onproxytest, ongithub, ondata, onexport, onimport, ontextimport, oncopyexport, onopen }: {
     settings: Settings; runtime: RuntimeInfo; busy: boolean; preview: boolean;
-    onsave: (changes: Partial<Settings>) => Promise<boolean>; onintegration: () => Promise<AgentIntegration | null>;
+    onsave: (changes: Partial<Settings>) => Promise<boolean>;
     onproxy: (proxy: ProxyConfig, password?: string) => Promise<boolean>; onproxytest: (proxy: ProxyConfig, password?: string) => Promise<ProxyTestResult>;
     ongithub: () => void; ondata: () => void; onexport: () => void; onimport: () => void; ontextimport: () => void;
-    oncopyexport: () => void; oncopy: (text: string) => void; onopen: (url: string) => void;
+    oncopyexport: () => void; onopen: (url: string) => void;
   } = $props();
   const themes: { id: Theme; title: string; icon: 'sun' | 'moon' | 'monitor' }[] = [
     { id: 'light', title: '浅色', icon: 'sun' },
@@ -82,8 +81,6 @@
   <section class="surface settings-section" aria-labelledby="github-title">
     <div class="setting-row last"><h2 id="github-title" class="inline-section-title">GitHub 账号</h2><button class="button secondary small" onclick={ongithub}>管理 GitHub 账号<Icon name="arrowRight" size={15} /></button></div>
   </section>
-
-  <AiConnection {settings} {runtime} {busy} {preview} {onsave} {onintegration} {oncopy} />
 
   <section class="surface settings-section" aria-labelledby="data-title"><div class="settings-heading"><h2 id="data-title">数据与便携</h2><span class="status-badge neutral">{runtime.portable ? '便携模式' : '安装模式'}</span></div><div class="data-location"><Icon name="folder" size={18} /><code>{runtime.dataDir}</code><button class="button secondary small" disabled={busy} onclick={ondata}>打开目录</button></div><div class="data-actions"><button class="button secondary small" disabled={busy} onclick={onexport}><Icon name="export" size={15} />导出订阅与备注</button><button class="button secondary small" disabled={busy} onclick={onimport}><Icon name="import" size={15} />导入资料</button><button class="text-button" disabled={busy} onclick={ontextimport}>粘贴清单</button><button class="text-button" disabled={busy} onclick={oncopyexport}>复制清单</button></div><p class="field-hint data-note">仅迁移订阅、备注与偏好；账号凭据不迁移，换机后需重新连接。</p></section>
   <section class="about-section"><BrandMark size={30} /><div><strong>ReleaseHub</strong><p>v{runtime.appVersion} · MIT · Windows x64</p></div><button class="text-button" onclick={() => onopen('https://github.com/huai-bot/releasehub')}>项目主页<Icon name="external" size={14} /></button></section>

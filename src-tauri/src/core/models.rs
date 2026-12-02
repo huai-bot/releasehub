@@ -125,16 +125,6 @@ pub struct InstallationCheck {
 pub struct ManagedVersion {
     pub download_id: String, pub version: String, pub path: String, pub active: bool,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BuildTask {
-    pub id: String, pub project_id: String, pub project_name: String, pub repository: String,
-    pub source_ref: String, pub source_commit: Option<String>, pub target: String,
-    pub instructions: String, pub status: String, pub agent_name: Option<String>,
-    pub progress: Option<String>, pub artifact_url: Option<String>,
-    pub artifact_sha256: Option<String>, pub error: Option<String>,
-    pub created_at: String, pub updated_at: String,
-}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RepositoryNote {
@@ -257,7 +247,6 @@ pub struct Settings {
     pub use_external_downloader: bool,
     #[serde(default)]
     pub external_downloader: ExternalDownloader,
-    pub agent_enabled: bool, pub agent_port: u16,
     #[serde(default = "default_startup_page")]
     pub startup_page: String,
     #[serde(default = "default_startup_github_tab")]
@@ -280,7 +269,7 @@ impl Default for Settings {
             library_software_order: Vec::new(), library_files_order: Vec::new(),
             auto_download: false, max_concurrent_downloads: 2, close_to_tray: true,
             download_connections: default_download_connections(), use_external_downloader: false, external_downloader: ExternalDownloader::default(),
-            agent_enabled: false, agent_port: 47831, startup_page: default_startup_page(),
+            startup_page: default_startup_page(),
             startup_github_tab: default_startup_github_tab(), navigation_order: default_navigation_order(),
             proxy: crate::proxy::ProxySettings::default() }
     }
@@ -306,7 +295,6 @@ impl Settings {
         if !(1..=4).contains(&self.max_concurrent_downloads) { return Err("同时下载数量须为1至4".into()); }
         if !(1..=8).contains(&self.download_connections) { return Err("单文件连接数须为1至8".into()); }
         super::external_downloads::validate_config(&self.external_downloader)?;
-        if self.agent_port < 1024 { return Err("Agent端口须为1024至65535".into()); }
         if !NAVIGATION_PAGES.contains(&self.startup_page.as_str()) { return Err("启动页面无效".into()); }
         if !["explore", "owned", "starred", "activity", "feed"].contains(&self.startup_github_tab.as_str()) { return Err("GitHub 启动页面无效".into()); }
         if self.navigation_order.len() != NAVIGATION_PAGES.len()

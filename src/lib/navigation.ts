@@ -7,7 +7,7 @@ export const workspacePages = [
   { id: 'downloads', label: '下载', icon: 'download' },
   { id: 'github', label: 'GitHub', icon: 'github' },
   { id: 'trainers', label: '风灵月影', icon: 'gamepad' },
-  { id: 'agent', label: 'AI 连接', icon: 'agent' },
+  { id: 'agent', label: 'AI 助手', icon: 'agent' },
 ] as const;
 export const defaultNavigationOrder: WorkspacePage[] = workspacePages.map((page) => page.id);
 export const githubTabs: { id: GithubTab; label: string }[] = [

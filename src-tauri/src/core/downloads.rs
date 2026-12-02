@@ -42,20 +42,43 @@ pub(crate) fn local_file_exists(data:&Path,d:&DownloadRecord)->bool {
     }
     expected.is_file()&&std::fs::canonicalize(&expected).is_ok_and(|p|p.parent()==Some(folder.as_path()))
 }
+#[derive(PartialEq, Eq)]
+pub(super) struct AssetExpectation {
+    release_id: u64,
+    tag: String,
+    asset_id: u64,
+    name: String,
+    url: String,
+    size: u64,
+    digest: Option<String>,
+}
+impl AssetExpectation {
+    pub(super) fn new(release: &Release, asset: &ReleaseAsset) -> Self {
+        Self { release_id: release.id, tag: release.tag.clone(), asset_id: asset.id,
+            name: asset.name.clone(), url: asset.url.clone(), size: asset.size, digest: asset.digest.clone() }
+    }
+}
+
 impl Core {
     pub(crate) fn queue_download(self:&Arc<Self>,project_id:&str,asset_id:u64)->Result<DownloadRecord,String>{
-        self.enqueue_project_asset(project_id,asset_id,false)?.ok_or_else(||"未加入下载队列".into())
+        self.enqueue_project_asset(project_id,asset_id,false,None)?.ok_or_else(||"未加入下载队列".into())
+    }
+    pub(super) fn queue_assistant_download(self:&Arc<Self>,project_id:&str,expected:&AssetExpectation)->Result<DownloadRecord,String>{
+        self.enqueue_project_asset(project_id,expected.asset_id,false,Some(expected))?.ok_or_else(||"未加入下载队列".into())
     }
     pub(crate) fn queue_auto_download(self:&Arc<Self>,project_id:&str,asset_id:u64)->Result<(),String>{
-        self.enqueue_project_asset(project_id,asset_id,true).map(|_| ())
+        self.enqueue_project_asset(project_id,asset_id,true,None).map(|_| ())
     }
-    fn enqueue_project_asset(self:&Arc<Self>,project_id:&str,asset_id:u64,automatic:bool)->Result<Option<DownloadRecord>,String>{
+    fn enqueue_project_asset(self:&Arc<Self>,project_id:&str,asset_id:u64,automatic:bool,expected:Option<&AssetExpectation>)->Result<Option<DownloadRecord>,String>{
         let queued={
             let _guard=self.download_queue.lock().map_err(|_|"下载队列不可用".to_string())?;
             let p=self.store.project(project_id)?;
             if automatic && p.updates_muted {return Ok(None);}
             let release=p.release.as_ref().ok_or("请先检查项目发行版本")?;
             let a=release.assets.iter().find(|a|a.id==asset_id).ok_or("找不到此发行附件")?;
+            if expected.is_some_and(|value| *value != AssetExpectation::new(release, a)) {
+                return Err("发行附件自预览后已有变化，请重新查询。".into());
+            }
             if !a.downloadable{return Err(format!("无法下载：{}",a.reason));}
             network::trusted_download_url(&a.url)?;
             if a.size==0||a.size>network::MAX_DOWNLOAD_BYTES{return Err("发行附件大小无效或超过4GB限制".into());}

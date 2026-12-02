@@ -61,18 +61,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Prepare the public connector resource directory
-        run: New-Item -ItemType Directory -Force -Path 'src-tauri/tools' | Out-Null
-      - name: Test update core and local Agent protections
+      - name: Test update core and assistant permissions
         run: |
           cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Build the MCP and CLI information connector
-        run: |
-          cargo build --locked --manifest-path src-tauri/Cargo.toml --release --bin releasehub-mcp
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item -LiteralPath 'src-tauri/target/release/releasehub-mcp.exe' -Destination 'src-tauri/tools/releasehub-mcp.exe'
-          & 'src-tauri/target/release/releasehub-mcp.exe' --cli schema --json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build executable and installer
         run: |
@@ -85,7 +76,7 @@ jobs:
           if ($app.ExitCode -ne 0) { throw 'Compiled application smoke test failed.' }
           $result = Get-Content -Raw -Encoding utf8 (Join-Path $dir 'result.json') | ConvertFrom-Json
           if (-not $result.ok) { throw 'The application did not return a successful smoke test.' }
-          if ($result.snapshot.settings.agentEnabled) { throw 'Agent access must be disabled by default.' }
+          if ($null -ne $result.snapshot.runtime.agent -or $null -ne $result.snapshot.settings.agentEnabled) { throw 'The legacy Agent interface must not be exposed.' }
       - name: Verify blue icons in compiled Windows files
         run: |
           $files = @('src-tauri/target/release/releasehub.exe') + @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe' | ForEach-Object FullName)

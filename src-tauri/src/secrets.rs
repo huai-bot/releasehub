@@ -28,15 +28,6 @@ impl SecretStore {
         Ok(Self { instance_id })
     }
 
-    /// Connectors may read an existing identity, but never create an application data directory.
-    pub fn open_existing(directory: &Path) -> Result<Self, String> {
-        let text = fs::read_to_string(directory.join("instance-id"))
-            .map_err(|_| "请先打开 ReleaseHub，并在设置中开启外部 AI 连接。")?;
-        let instance_id = Uuid::parse_str(text.trim())
-            .map_err(|_| "ReleaseHub 数据目录的身份标记无效。")?.to_string();
-        Ok(Self { instance_id })
-    }
-
     pub fn instance_id(&self) -> &str { &self.instance_id }
 
     #[cfg(windows)]
@@ -142,10 +133,6 @@ impl SecretStore {
     }
 }
 
-pub fn random_token() -> String {
-    format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,12 +148,4 @@ mod tests {
         assert!(Uuid::parse_str(&contents).is_ok());
     }
 
-    #[test]
-    fn tokens_are_distinct_and_have_fixed_length() {
-        let a = random_token();
-        let b = random_token();
-        assert_eq!(a.len(), 64);
-        assert!(a.bytes().all(|byte| byte.is_ascii_hexdigit()));
-        assert_ne!(a, b);
-    }
 }

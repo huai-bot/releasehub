@@ -91,26 +91,6 @@ export interface DownloadRecord {
   updatedAt: string;
 }
 
-export type BuildTaskStatus = 'queued' | 'claimed' | 'running' | 'succeeded' | 'failed' | 'cancelled';
-export interface BuildTask {
-  id: string;
-  projectId: string;
-  projectName: string;
-  repository: string;
-  sourceRef: string;
-  sourceCommit: string | null;
-  target: 'windows-x64';
-  instructions: string;
-  status: BuildTaskStatus;
-  agentName: string | null;
-  progress: string | null;
-  artifactUrl: string | null;
-  artifactSha256: string | null;
-  error: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export type LibraryLayout = 'two' | 'three' | 'list';
 export type WorkspacePage = 'home' | 'library' | 'updates' | 'downloads' | 'github' | 'trainers' | 'agent';
 export type GithubTab = 'explore' | 'owned' | 'starred' | 'activity' | 'feed';
@@ -171,8 +151,6 @@ export interface Settings {
   useExternalDownloader?: boolean;
   externalDownloader?: ExternalDownloader;
   closeToTray: boolean;
-  agentEnabled: boolean;
-  agentPort: number;
 }
 
 export interface RuntimeInfo {
@@ -181,12 +159,6 @@ export interface RuntimeInfo {
   portable: boolean;
   githubTokenConfigured: boolean;
   proxyPasswordConfigured: boolean;
-  agent: {
-    enabled: boolean;
-    address: string | null;
-    tokenConfigured: boolean;
-    error: string | null;
-  };
 }
 
 export interface Snapshot {
@@ -194,7 +166,6 @@ export interface Snapshot {
   projects: Project[];
   downloads: DownloadRecord[];
   installations?: InstallationCheck[];
-  buildTasks: BuildTask[];
   repositoryNotes: RepositoryNote[];
   settings: Settings;
   runtime: RuntimeInfo;
@@ -269,30 +240,11 @@ export interface CheckResult {
   errors: number;
 }
 
-export interface AgentConnection {
-  address: string;
-  token: string;
-}
-
 export interface ManagedVersion {
   downloadId: string;
   version: string;
   path: string;
   active: boolean;
-}
-
-/** Contains launch configuration only, never a credential. */
-export interface AgentIntegration {
-  command: string;
-  args: string[];
-  claudeConfig: string;
-  codexConfig: string;
-  genericConfig: string;
-  cursorConfig: string;
-  vscodeConfig: string;
-  cliCommand: string;
-  tools: { name: string; description: string }[];
-  readOnly: true;
 }
 
 export interface GithubAccount {

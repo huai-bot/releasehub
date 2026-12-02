@@ -17,7 +17,11 @@ pub(super) fn probe(_: &Project, _: &[Identity]) -> Probe { Probe::default() }
 #[cfg(not(windows))]
 pub(super) fn boot_id() -> Option<String> { None }
 #[cfg(not(windows))]
-pub(super) fn launch(_: &std::path::Path) -> Result<Option<InstallerProcess>, LaunchError> {
+pub(super) fn launch(path: &std::path::Path) -> Result<Option<InstallerProcess>, LaunchError> {
+    launch_in(path, None)
+}
+#[cfg(not(windows))]
+pub(super) fn launch_in(_: &std::path::Path, _: Option<&std::path::Path>) -> Result<Option<InstallerProcess>, LaunchError> {
     Err(LaunchError::new("安装器只能在 Windows 上启动", false))
 }
 
@@ -92,11 +96,16 @@ mod native {
         (status >= 0 && len >= 16 && (data[0] != 0 || data[1] != 0)).then(|| format!("{:016x}{:016x}", data[0], data[1]))
     }
     pub(in crate::core) fn launch(path: &Path) -> Result<Option<InstallerProcess>, LaunchError> {
+        launch_in(path, None)
+    }
+
+    pub(in crate::core) fn launch_in(path: &Path, directory: Option<&Path>) -> Result<Option<InstallerProcess>, LaunchError> {
         if !path.extension().and_then(|s| s.to_str()).is_some_and(|e| ["exe", "msi"].iter().any(|ext| e.eq_ignore_ascii_case(ext))) {
             return Err(LaunchError::new("仅支持 EXE/MSI 安装器", false));
         }
         let file = wide(path.as_os_str());
         let verb = wide("open");
+        let working_dir = directory.map(|path| wide(path.as_os_str()));
         // Shell extensions may need a single-threaded COM apartment. Only uninitialize
         // an apartment we successfully initialized (and do it on this same thread).
         struct Com;
@@ -109,6 +118,7 @@ mod native {
         // NOCLOSEPROCESS | NOASYNC | FLAG_NO_UI. The app never adds runas or extra arguments.
         info.mask = 0x40 | 0x100 | 0x400;
         info.verb = verb.as_ptr(); info.file = file.as_ptr(); info.show = 1;
+        if let Some(path) = &working_dir { info.directory = path.as_ptr(); }
         let opened = unsafe { ShellExecuteExW(&mut info) };
         let error = (opened == 0).then(io::Error::last_os_error);
         let process = if info.process.is_null() { None } else { Some(InstallerProcess(unsafe { OwnedHandle::from_raw_handle(info.process) })) };
@@ -409,4 +419,4 @@ mod native {
     }
 }
 #[cfg(windows)]
-pub(super) use native::{boot_id, launch, local_app_metadata, local_app_version, local_executable_path, probe, InstallerProcess};
+pub(super) use native::{boot_id, launch, launch_in, local_app_metadata, local_app_version, local_executable_path, probe, InstallerProcess};

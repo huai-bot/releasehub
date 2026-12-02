@@ -57,7 +57,7 @@
     {/if}
     {#if error}<p class="field-error" role="alert">{error}</p>{/if}
     {#if result}<div class="proxy-feedback" role="status"><div class:success-text={result.ok} class:danger-text={!result.ok} class="proxy-result"><Icon name={result.ok ? 'success' : 'alert'} size={16} /><span>{result.message}{result.ok ? ` · ${result.latencyMs} ms` : ''}</span></div>{#if result.warning}<p class="proxy-warning">{result.warning}{#if retryTime}<span>预计 {retryTime} 恢复。</span>{/if}</p>{/if}</div>{/if}
-    <div class="settings-bottom-line"><span class="field-hint">{preview ? '界面预览' : '本机 AI 连接始终直连'}</span><div class="proxy-actions"><button type="button" class="button secondary small" disabled={pending || preview} onclick={() => void test()}><Icon name={testing ? 'loader' : 'connected'} class={testing ? 'spinning' : ''} size={15} />{testing ? '正在测试' : '测试连接'}</button><button type="submit" class="button primary small" disabled={pending || !dirty}>{saving ? '正在保存' : '保存代理设置'}</button></div></div>
+    <div class="settings-bottom-line"><span class="field-hint">{preview ? '界面预览' : '本机地址不使用代理'}</span><div class="proxy-actions"><button type="button" class="button secondary small" disabled={pending || preview} onclick={() => void test()}><Icon name={testing ? 'loader' : 'connected'} class={testing ? 'spinning' : ''} size={15} />{testing ? '正在测试' : '测试连接'}</button><button type="submit" class="button primary small" disabled={pending || !dirty}>{saving ? '正在保存' : '保存代理设置'}</button></div></div>
   </form>
 </section>
 

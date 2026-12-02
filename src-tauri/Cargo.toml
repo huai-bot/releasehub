@@ -1,7 +1,7 @@
 [package]
 name = "releasehub"
 default-run = "releasehub"
-version = "0.9.0"
+version = "0.10.0"
 description = "A portable-first GitHub release center"
 authors = ["huai-bot"]
 license = "MIT"
@@ -28,21 +28,20 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 dom_query = { version = "0.28", default-features = false }
+base64 = "0.22"
 sha2 = "0.10"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 semver = "1"
 futures-util = "0.3"
 url = "2"
-axum = "0.8"
-tower-http = { version = "0.6", features = ["limit"] }
-subtle = "2"
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
 winreg = "0.55"
-windows-sys = { version = "0.61", features = ["Win32_Security_Credentials", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell"] }
+windows-sys = { version = "0.61", features = ["Win32_Security_Credentials", "Win32_System_SystemInformation", "Win32_Globalization", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell"] }
 
 [dev-dependencies]
+axum = "0.8"
 tempfile = "3"
 
 [profile.release]

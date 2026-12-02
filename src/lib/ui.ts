@@ -1,4 +1,4 @@
-import type { BuildTaskStatus, DownloadRecord, DownloadStatus, FileStatus, ManagedVersion, Project, ProjectStatus, ReleaseAsset, RepositoryNote } from './types';
+import type { DownloadRecord, DownloadStatus, FileStatus, ManagedVersion, Project, ProjectStatus, ReleaseAsset, RepositoryNote } from './types';
 
 export type Page = import('./types').WorkspacePage | 'settings';
 export type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'accent';
@@ -79,15 +79,6 @@ export function getDownloadStatus(download: Pick<DownloadRecord, 'status' | 'kin
   if (download.status === 'deleted' && !canInstallDownload(download)) return { label: '下载文件已删除', tone: 'neutral' };
   return downloadStatus[download.status];
 }
-
-export const buildStatus: Record<BuildTaskStatus, StatusLabel> = {
-  queued: { label: '等待 Agent', tone: 'neutral' },
-  claimed: { label: '已领取', tone: 'accent' },
-  running: { label: '构建中', tone: 'accent' },
-  succeeded: { label: '构建完成', tone: 'success' },
-  failed: { label: '构建失败', tone: 'danger' },
-  cancelled: { label: '已取消', tone: 'neutral' },
-};
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '大小未知';

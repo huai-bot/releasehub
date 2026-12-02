@@ -94,7 +94,7 @@ describe('incremental download state', () => {
     const next = applyDownloadProgress(snapshot, progress)!;
     expect(next.downloads[index]).toBe(progress);
     expect(next.projects).toBe(snapshot.projects);
-    expect(next.buildTasks).toBe(snapshot.buildTasks);
+    expect(next.repositoryNotes).toBe(snapshot.repositoryNotes);
     expect(next.settings).toBe(snapshot.settings);
     expect(next.runtime).toBe(snapshot.runtime);
     snapshot.downloads.forEach((entry, i) => { if (i !== index) expect(next.downloads[i]).toBe(entry); });
@@ -270,11 +270,10 @@ describe('readable list states', () => {
     expect(readableError(new Error(`failed: ${'ghp_' + 'x'.repeat(30)}`))).toBe('failed: 〔已隐藏的凭据〕');
     expect(readableError({ token: 'not-a-real-token' })).toBe('操作未完成，请稍后重试。');
   });
-  it('keeps Agent disabled and secrets absent in development fixtures', () => {
+  it('leaves credentials and the removed external interface out of development fixtures', () => {
     const preview = createPreviewSnapshot();
-    expect(preview.settings.agentEnabled).toBe(false);
-    expect(preview.runtime.agent.enabled).toBe(false);
+    expect(preview.settings).not.toHaveProperty('agentEnabled');
+    expect(preview.runtime).not.toHaveProperty('agent');
     expect(preview.runtime.githubTokenConfigured).toBe(false);
-    expect(preview.runtime.agent).not.toHaveProperty('token');
   });
 });

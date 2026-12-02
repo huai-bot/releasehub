@@ -1,4 +1,4 @@
-use crate::{agent::{self, RunningAgent}, core::Core, github::GithubService, github_feed::GitHubFeedService, mcp, proxy::{ProxySettings, ProxyState}, secrets::{random_token, SecretStore}};
+use crate::{assistant::{workspace::Workspace, Assistant}, core::{local_tasks::{FileKind, LocalTasks, ManualRequest}, Core}, diagnostic as project_diagnostics, github::GithubService, github_feed::GitHubFeedService, proxy::{ProxySettings, ProxyState}, secrets::SecretStore};
 use serde_json::{json, Value};
 use std::{fs, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering}, Arc}, time::{Duration, Instant}};
 use tauri::{Emitter, Manager};
@@ -18,84 +18,30 @@ struct HostState {
     trainer_catalog: crate::reader::catalog::Catalog,
     proxy_password_configured: AtomicBool,
     close_to_tray: AtomicBool,
-    agent: Mutex<Option<RunningAgent>>,
-    agent_error: Mutex<Option<String>>,
+    workspace: Workspace,
+    local_tasks: LocalTasks,
+    local_picker: Mutex<()>,
     settings_lock: Mutex<()>,
 }
 
 impl HostState {
     async fn snapshot(&self) -> Result<Value, String> {
         let mut snapshot = self.core.handle("snapshot", json!({})).await?;
-        let agent = self.agent.lock().await;
         snapshot["runtime"] = json!({
             "appVersion": env!("CARGO_PKG_VERSION"),
             "dataDir": self.data_dir.to_string_lossy(),
             "portable": self.portable,
             "githubTokenConfigured": self.github_configured.load(Ordering::Relaxed),
-            "proxyPasswordConfigured": self.proxy_password_configured.load(Ordering::Relaxed),
-            "agent": {
-                "enabled": agent.is_some(),
-                "address": agent.as_ref().map(|agent| &agent.address),
-                "tokenConfigured": agent.is_some(),
-                "error": self.agent_error.lock().await.clone()
-            }
+            "proxyPasswordConfigured": self.proxy_password_configured.load(Ordering::Relaxed)
         });
         Ok(snapshot)
-    }
-
-    async fn configure_agent(&self, enabled: bool, port: u16, allow_new_secret: bool) -> Result<(), String> {
-        let mut running = self.agent.lock().await;
-        if !enabled {
-            if let Some(previous) = running.take() { previous.stop().await; }
-            *self.agent_error.lock().await = None;
-            return Ok(());
-        }
-        if !(1024..=65535).contains(&port) { return Err("本机端口应在 1024 到 65535 之间。".into()); }
-        if running.as_ref().is_some_and(|agent| agent.port == port) { return Ok(()); }
-        let token = match self.secrets.get("agent")? {
-            Some(token) => token,
-            None if allow_new_secret => {
-                let token = random_token();
-                self.secrets.set("agent", Some(&token))?;
-                token
-            }
-            None => return Err("这是另一台电脑的数据，或本机密钥已移除。请在设置中重新开启 Agent 接入。".into()),
-        };
-        let read_token = match self.secrets.get("agent-read")? {
-            Some(token) => token,
-            None => {
-                let token = random_token();
-                self.secrets.set("agent-read", Some(&token))?;
-                token
-            }
-        };
-        // Read-only MCP and the legacy CLI use different credentials and permission sets.
-        // Bind/publish before stopping the previous listener, preserving it on failure.
-        let next = agent::start(self.core.clone(), port, token, read_token).await?;
-        if let Err(error) = mcp::publish_connection(&self.data_dir, &next.address) {
-            next.stop().await;
-            return Err(error);
-        }
-        if let Some(previous) = running.replace(next) { previous.stop().await; }
-        *self.agent_error.lock().await = None;
-        Ok(())
     }
 
     async fn save_settings(&self, changes: Value) -> Result<Value, String> {
         let _serial = self.settings_lock.lock().await;
         if !changes.is_object() { return Err("设置格式不正确。".into()); }
         if changes.get("proxy").is_some() { return Err("请从网络代理区保存连接设置。".into()); }
-        let previous = self.core.handle("get_settings", json!({})).await?;
-        let enabled = changes["agentEnabled"].as_bool().unwrap_or(previous["agentEnabled"].as_bool().unwrap_or(false));
-        let port = changes.get("agentPort").unwrap_or(&previous["agentPort"]).as_u64().unwrap_or(47831);
-        if !(1024..=65535).contains(&port) { return Err("本机端口应在 1024 到 65535 之间。".into()); }
-        // The core validates/persists the complete settings; rollback if the listener cannot be configured.
         let result = self.core.handle("save_settings", json!({"settings": changes})).await?;
-        if let Err(error) = self.configure_agent(enabled, port as u16, true).await {
-            let _ = self.core.handle("save_settings", json!({"settings": previous})).await;
-            *self.agent_error.lock().await = Some(error.clone());
-            return Err(error);
-        }
         self.close_to_tray.store(result["closeToTray"].as_bool().unwrap_or(false), Ordering::Relaxed);
         Ok(result)
     }
@@ -131,26 +77,6 @@ impl HostState {
         Ok(result)
     }
 
-    async fn connection(&self) -> Result<Value, String> {
-        let running = self.agent.lock().await;
-        let agent = running.as_ref().ok_or("请先在设置中开启 Agent 接入。")?;
-        let token = self.secrets.get("agent")?.ok_or("本机访问密钥不存在，请重新开启接入。")?;
-        Ok(json!({"address": agent.address, "token": token}))
-    }
-}
-
-fn bundled_tool(app: &tauri::AppHandle, name: &str) -> Option<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Ok(resource) = app.path().resource_dir() { candidates.push(resource.join("tools").join(name)); }
-    if let Ok(executable) = std::env::current_exe() {
-        if let Some(parent) = executable.parent() {
-            candidates.push(parent.join("tools").join(name));
-            candidates.push(parent.join(name));
-        }
-    }
-    #[cfg(debug_assertions)]
-    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tools").join(name));
-    candidates.into_iter().find(|path| path.is_absolute() && path.is_file())
 }
 
 fn proxy_password_from_record(record: Option<&str>, settings: &ProxySettings) -> Option<String> {
@@ -199,6 +125,10 @@ fn managed_directory_from_versions(versions: &Value, download_id: &str, data_dir
     Ok(path)
 }
 
+fn workspace_json(value: impl serde::Serialize) -> Result<Value, String> {
+    serde_json::to_value(value).map_err(|_| "无法显示助手的处理结果。".into())
+}
+
 #[tauri::command]
 async fn dispatch(webview: tauri::Webview, app: tauri::AppHandle, state: tauri::State<'_, Arc<HostState>>, action: String, payload: Option<Value>) -> Result<Value, String> {
     if webview.label() != "main" || webview.window().label() != "main" { return Err("此窗口没有工作空间操作权限。".into()); }
@@ -227,9 +157,48 @@ async fn dispatch(webview: tauri::Webview, app: tauri::AppHandle, state: tauri::
             let password = requested_proxy_password(&payload, &settings, &host.secrets)?;
             ProxyState::new(settings, password)?.test().await
         }
-        "get_agent_diagnostic" => {
-            agent::diagnostic_from_snapshot(&host.snapshot().await?, object_string(&payload, "projectId")?)
+        "get_project_diagnostic" => {
+            project_diagnostics::diagnostic_from_snapshot(&host.snapshot().await?, object_string(&payload, "projectId")?)
         }
+        "assistant_workspace_permission" => {
+            let assistant = app.state::<Assistant>();
+            workspace_json(host.workspace.permission(&assistant).await?)
+        }
+        "assistant_workspace_set_permission" => {
+            let assistant = app.state::<Assistant>();
+            let permission = serde_json::from_value(payload["permission"].clone()).map_err(|_| "助手权限无效。")?;
+            let acknowledged = payload["acknowledged"].as_bool().unwrap_or(false);
+            workspace_json(host.workspace.set_permission(&assistant, permission, acknowledged).await?)
+        }
+        "assistant_workspace_step" => {
+            let assistant = app.state::<Assistant>();
+            let request = serde_json::from_value(payload["request"].clone()).map_err(|_| "助手请求格式无效。")?;
+            workspace_json(host.workspace.step(&assistant, &host.core, request).await?)
+        }
+        "assistant_workspace_stop" => {
+            host.workspace.stop(payload["reset"].as_bool().unwrap_or(false)).await;
+            Ok(Value::Null)
+        }
+        "assistant_diagnostics_status" => workspace_json(host.workspace.diagnostics(&app.state::<Assistant>()).await?),
+        "assistant_diagnostics_set" => {
+            let enabled = payload["enabled"].as_bool().ok_or("诊断授权设置无效。")?;
+            workspace_json(host.workspace.set_diagnostics(&app.state::<Assistant>(), enabled).await?)
+        }
+        "assistant_local_pick" => {
+            let _picker = host.local_picker.try_lock().map_err(|_| "文件选择窗口已打开。")?;
+            let kind: FileKind = serde_json::from_value(payload["kind"].clone()).map_err(|_| "文件类型无效。")?;
+            let title = match kind { FileKind::Script => "选择本机 PowerShell 脚本", FileKind::Installer => "选择本机安装程序" };
+            let (send, receive) = tokio::sync::oneshot::channel();
+            app.dialog().file().set_parent(&webview.window()).set_title(title).add_filter(title, kind.extensions())
+                .pick_file(move |file| { let _ = send.send(file); });
+            let Some(file) = receive.await.map_err(|_| "无法打开文件选择窗口。")? else { return Ok(Value::Null); };
+            workspace_json(host.local_tasks.choose(kind, file.into_path().map_err(|_| "请选择本机文件。")?).await?)
+        }
+        "assistant_local_run" => {
+            let request: ManualRequest = serde_json::from_value(payload["request"].clone()).map_err(|_| "本机操作请求无效。")?;
+            workspace_json(host.local_tasks.run(request, &host.data_dir).await?)
+        }
+        "assistant_local_stop" => { host.local_tasks.stop().await; Ok(Value::Null) }
         action if action.starts_with("feed_") => host.feed.handle(&app, action, payload).await,
         "set_github_token" => {
             let token = object_string(&payload, "token")?.trim();
@@ -242,12 +211,6 @@ async fn dispatch(webview: tauri::Webview, app: tauri::AppHandle, state: tauri::
             host.github_configured.store(value.is_some(), Ordering::Relaxed);
             let _ = app.emit("releasehub:changed", json!({}));
             Ok(Value::Null)
-        }
-        "get_agent_integration" => {
-            if host.agent.lock().await.is_none() { return Err("请先在设置中开启外部 AI 连接。".into()); }
-            let command = bundled_tool(&app, "releasehub-mcp.exe")
-                .ok_or("外部 AI 连接组件缺失，请使用完整的新版安装包或便携包。")?;
-            mcp::integration_config(&command, &host.data_dir)
         }
         "github_cache_stats" => {
             let api = host.github.handle(&action, payload).await?;
@@ -268,16 +231,6 @@ async fn dispatch(webview: tauri::Webview, app: tauri::AppHandle, state: tauri::
         }
         "github_release_assets" => host.core.handle(&action, payload).await,
         action if action.starts_with("github_") => host.github.handle(action, payload).await,
-        "reveal_agent_connection" => host.connection().await,
-        "rotate_agent_token" => {
-            let _serial = host.settings_lock.lock().await;
-            let running = host.agent.lock().await;
-            let agent = running.as_ref().ok_or("请先开启 Agent 接入。")?;
-            let token = random_token();
-            host.secrets.set("agent", Some(&token))?;
-            agent.rotate_token(token.clone())?;
-            Ok(json!({"address": agent.address, "token": token}))
-        }
         "pick_local_executables" => {
             let files = tauri::async_runtime::spawn_blocking(move || app.dialog().file()
                 .add_filter("Windows 主程序", &["exe"]).blocking_pick_files())
@@ -633,7 +586,7 @@ pub fn run() {
                 proxy_password_configured: AtomicBool::new(proxy_password_configured),
                 github_configured: AtomicBool::new(github_configured),
                 close_to_tray: AtomicBool::new(false),
-                agent: Mutex::new(None), agent_error: Mutex::new(None), settings_lock: Mutex::new(()),
+                workspace: Workspace::default(), local_tasks: LocalTasks::default(), local_picker: Mutex::new(()), settings_lock: Mutex::new(()),
             });
             app.manage(host.clone());
             let window_config = app.config().app.windows.iter()
@@ -652,13 +605,6 @@ pub fn run() {
                 host.core.resume_local_repository_matches();
                 if let Ok(settings) = host.core.handle("get_settings", json!({})).await {
                     host.close_to_tray.store(settings["closeToTray"].as_bool().unwrap_or(false), Ordering::Relaxed);
-                    if settings["agentEnabled"].as_bool().unwrap_or(false) {
-                        let port = settings["agentPort"].as_u64().unwrap_or(47831) as u16;
-                        if let Err(error) = host.configure_agent(true, port, false).await {
-                            let _ = host.core.handle("save_settings", json!({"settings":{"agentEnabled":false}})).await;
-                            *host.agent_error.lock().await = Some(error);
-                        }
-                    }
                 }
                 let _ = handle.emit("releasehub:changed", json!({}));
                 scheduled_checks(handle, host).await;
@@ -675,6 +621,8 @@ pub fn run() {
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if let Some(host) = window.app_handle().try_state::<Arc<HostState>>() {
+                    let workspace = host.inner().clone();
+                    tauri::async_runtime::spawn(async move { workspace.workspace.stop(false).await; workspace.local_tasks.stop().await; });
                     if host.close_to_tray.load(Ordering::Relaxed) { api.prevent_close(); let _ = window.hide(); }
                 }
             }

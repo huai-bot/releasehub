@@ -1,8 +1,10 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { isDownloadRecord } from './download-state';
+import type { AssistantOutcome, AssistantPermission, AssistantStep } from './assistant-workspace';
+import type { LocalFile, LocalFileKind, LocalRequest, LocalResult } from './local-operations';
 import type {
-  AddProjectInput, AgentConnection, AgentIntegration, BuildTask, CheckResult, DownloadRecord,
+  AddProjectInput, CheckResult, DownloadRecord,
   GithubCacheEntry, GithubCacheOperation, GithubCacheStats, GithubActivityPage, GithubFeedPage, GithubListRepositoryPage, GithubRepository, GithubRepositoryDetail, GithubRepositoryPage, GithubRepositoryTab, GithubStatus, GithubUserList,
   BackupRecord, InstallationCheck, InstallPreview, InstallResult, ManagedVersion, Project, ProjectChanges, ProxySettings, ProxyTestResult, RepositoryNote, Settings, Snapshot,
 } from './types';
@@ -52,14 +54,6 @@ export interface Actions {
   save_settings: { payload: { settings: Partial<Settings> }; result: Settings };
   export_library: { payload: Record<string, never>; result: string };
   import_library: { payload: { contents: string }; result: { imported: number; skipped: number; notesImported: number } };
-  create_build_task: { payload: { projectId: string; sourceRef?: string; instructions?: string }; result: BuildTask };
-  cancel_build_task: { payload: { id: string }; result: BuildTask };
-  list_build_tasks: { payload: Record<string, never>; result: BuildTask[] };
-  claim_build_task: { payload: { id: string; agentName: string }; result: BuildTask };
-  update_build_task: {
-    payload: { id: string; status: 'running' | 'succeeded' | 'failed'; progress?: string; artifactUrl?: string; artifactSha256?: string; sourceCommit?: string; error?: string };
-    result: BuildTask;
-  };
   pick_directory: { payload: Record<string, never>; result: string | null };
   export_library_file: { payload: Record<string, never>; result: { path: string } | null };
   import_library_file: { payload: Record<string, never>; result: { imported: number; skipped: number; notesImported: number } | null };
@@ -73,8 +67,16 @@ export interface Actions {
   open_download: { payload: { id: string }; result: null };
   open_data_directory: { payload: Record<string, never>; result: null };
   open_managed_version: { payload: { projectId: string; downloadId: string }; result: null };
-  get_agent_integration: { payload: Record<string, never>; result: AgentIntegration };
-  get_agent_diagnostic: { payload: { projectId: string }; result: Record<string, unknown> };
+  get_project_diagnostic: { payload: { projectId: string }; result: Record<string, unknown> };
+  assistant_workspace_permission: { payload: Record<string, never>; result: AssistantPermission };
+  assistant_workspace_set_permission: { payload: { permission: AssistantPermission; acknowledged: boolean }; result: AssistantPermission };
+  assistant_workspace_step: { payload: { request: AssistantStep }; result: AssistantOutcome };
+  assistant_workspace_stop: { payload: { reset: boolean }; result: null };
+  assistant_diagnostics_status: { payload: Record<string, never>; result: boolean };
+  assistant_diagnostics_set: { payload: { enabled: boolean }; result: boolean };
+  assistant_local_pick: { payload: { kind: LocalFileKind }; result: LocalFile | null };
+  assistant_local_run: { payload: { request: LocalRequest }; result: LocalResult };
+  assistant_local_stop: { payload: Record<string, never>; result: null };
   save_proxy: { payload: { proxy: ProxySettings; password?: string }; result: Settings };
   test_proxy: { payload: { proxy?: ProxySettings; password?: string }; result: ProxyTestResult };
   get_repository_notes: { payload: Record<string, never>; result: RepositoryNote[] };
@@ -103,8 +105,6 @@ export interface Actions {
   feed_more: { payload: Record<string, never>; result: GithubFeedPage };
   feed_disconnect: { payload: Record<string, never>; result: GithubFeedPage };
   set_github_token: { payload: { token: string }; result: null };
-  reveal_agent_connection: { payload: Record<string, never>; result: AgentConnection };
-  rotate_agent_token: { payload: Record<string, never>; result: AgentConnection };
 }
 
 export type Action = keyof Actions;

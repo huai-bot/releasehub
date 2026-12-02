@@ -2,22 +2,22 @@
 version: 1
 slug: "src-pages-github-svelte"
 primary_target: "src/pages/Github.svelte"
-related_targets: ["src/components/GithubDetail.svelte","src/components/AiConnection.svelte","src/pages/Connections.svelte"]
+related_targets: ["src/components/GithubDetail.svelte"]
 ---
 
-# GitHub daily management and external-AI connection
+# GitHub daily management
 
-Scope: Operate surfaces inside ReleaseHub's approved desktop utility. The user confirmed existing sidebar/list composition, daily GitHub operations, and read-only external AI. Minimum window 960×640; default 1280×840. No mobile product, no new visual identity.
+Scope: Operate surfaces inside ReleaseHub's approved desktop utility. The existing sidebar/list composition and daily GitHub operations remain. The AI assistant has a separate surface. Minimum window 960×640; default 1280×840.
 
 ## Direction contract
 
-THESIS: Manage repositories next to the software library, rather than embedding the GitHub website or putting an AI chat inside ReleaseHub.
+THESIS: Manage repositories next to the software library instead of treating the website as the main workspace.
 
-OWN-WORLD: Inherit DESIGN.md's Industrial Slate & Cobalt Utility. Existing system fonts, semantic colors, 6px controls, 8px panels and compact rows remain authoritative. Preserve the corrected light/dark theme previews.
+OWN-WORLD: Inherit the active soft-UI design tokens and compact rows; retain the light and dark variants.
 
-STORY: Explicitly connect an account, inspect repositories and README, then choose Star, subscription, or a confirmed description/homepage change. Separately enable a local read-only connection for an already-owned AI client. Show permissions before either connection.
+STORY: Explicitly connect an account, inspect repositories and README, then choose Star, subscription, or a confirmed description/homepage change.
 
-FIRST VIEWPORT: Account row, repository tabs and search, then a compact list. Above 1250px the selected detail sits alongside; smaller supported windows switch to detail with a visible return action. AI connection shows its off switch and read-only explanation before configuration.
+FIRST VIEWPORT: Account row, repository tabs and search, then a compact list. Above 1250px the selected detail sits alongside; smaller supported windows switch to detail with a visible return action.
 
 FORM: seed: none (pinned). The user confirmed retaining the current sidebar and list structure. Login, empty, error, private and disconnected states use the same frame; development demonstrations are clearly labelled and cannot mutate real accounts.
 

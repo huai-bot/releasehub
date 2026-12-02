@@ -6,14 +6,13 @@
   import { desktopAvailable, dispatch, watchChanges, type Action, type Actions } from './lib/bridge';
   import { applyDownloadProgress, mergeSnapshotDownloads } from './lib/download-state';
   import { handoffMessage, type HandoffStatus } from './lib/external-handoff';
-  import type { AddProjectInput, AgentIntegration, AssetPreference, BackupRecord, Channel, DownloadRecord, GithubRepository, InstallPreview, ManagedVersion, ManagementMode, Project, ProjectChanges, ProxySettings, RepositoryNote, Settings, Snapshot, WorkspacePage } from './lib/types';
+  import type { AddProjectInput, AssetPreference, BackupRecord, Channel, DownloadRecord, GithubRepository, InstallPreview, ManagedVersion, ManagementMode, Project, ProjectChanges, ProxySettings, RepositoryNote, Settings, Snapshot, WorkspacePage } from './lib/types';
   import { canActivateManagedVersion, formatBytes, githubLinkTarget, parseRepository, projectPresentation, readableError, trackedAsset, type Page, type Tone } from './lib/ui';
   import ManagedVersions from './components/ManagedVersions.svelte';
   import InstallConfirmation from './components/InstallConfirmation.svelte';
   import Icon from './components/Icon.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import AssistantDock from './components/AssistantDock.svelte';
-  import { validateCommand, type AppCommand } from './lib/app-command';
   import RepositoryContextMenu from './components/RepositoryContextMenu.svelte';
   import Modal from './components/Modal.svelte';
   import ProjectDetail from './components/ProjectDetail.svelte';
@@ -25,7 +24,7 @@
   import Github from './pages/Github.svelte';
   import Trainers from './pages/Trainers.svelte';
   import GithubReader from './components/GithubReader.svelte';
-  import Connections from './pages/Connections.svelte';
+  import Agent from './pages/Agent.svelte';
   import { isSubscribed } from './lib/github';
   import SettingsPage from './pages/Settings.svelte';
   import { formatInterval } from './lib/motion';
@@ -62,7 +61,7 @@
   let startupDone = $state(false);
   $effect(() => {
     // Only real visits keep a page mounted: never the default page shown before startup.
-    if (startupDone && ['home', 'library', 'updates', 'downloads', 'trainers'].includes(page) && !visitedLocal.has(page)) visitedLocal = new Set([...visitedLocal, page]);
+    if (startupDone && ['home', 'library', 'updates', 'downloads', 'trainers', 'agent'].includes(page) && !visitedLocal.has(page)) visitedLocal = new Set([...visitedLocal, page]);
   });
   $effect(() => { if (page === 'github') githubVisited = true; });
   let libraryDisplayRevision = 0;
@@ -83,7 +82,7 @@
   const dialogSource = $derived(modal && 'project' in modal ? modal.project : null);
   const dialogProject = $derived(snapshot?.projects.find(item => item.id === dialogSource?.id) ?? dialogSource);
   const showingDetails = $derived(selectedProject !== null && ['home', 'library', 'updates'].includes(page));
-  const pageLabels: Record<Page, string> = { home: '首页', library: '资源库', updates: '可更新', downloads: '下载', github: 'GitHub', trainers: '风灵月影', agent: 'AI 连接', settings: '设置' };
+  const pageLabels: Record<Page, string> = { home: '首页', library: '资源库', updates: '可更新', downloads: '下载', github: 'GitHub', trainers: '风灵月影', agent: 'AI 助手', settings: '设置' };
 
   let addSource = $state<'github' | 'local'>('github');
   let addingLocal = $state(false);
@@ -207,7 +206,7 @@
     try { globalThis.localStorage?.removeItem('releasehub.snapshot.v1'); } catch { /* legacy cache is optional */ }
     void initialize();
     const poll = setInterval(() => {
-      if (!unlisten && !preview && snapshot && !document.hidden && (snapshot.runtime.agent.enabled || snapshot.projects.some(p => p.repositoryMatch === 'pending') || (snapshot.installations ?? []).some(item => ['waiting', 'detecting', 'rebootRequired'].includes(item.status)) || snapshot.downloads.some((item) => ['queued', 'downloading', 'installing'].includes(item.status)) || snapshot.buildTasks.some((item) => ['claimed', 'running'].includes(item.status)))) void refreshSnapshot().catch(reportError);
+      if (!unlisten && !preview && snapshot && !document.hidden && (snapshot.projects.some(p => p.repositoryMatch === 'pending') || (snapshot.installations ?? []).some(item => ['waiting', 'detecting', 'rebootRequired'].includes(item.status)) || snapshot.downloads.some((item) => ['queued', 'downloading', 'installing'].includes(item.status)))) void refreshSnapshot().catch(reportError);
     }, 5_000);
     return () => { destroyed = true; unlisten?.(); clearInterval(poll); toastTimers.forEach(clearTimeout); media.removeEventListener('change', updateSystem); };
   });
@@ -435,36 +434,9 @@
     return await operate('save_proxy', { proxy, ...(password === undefined ? {} : { password }) }, { success: '代理设置已保存，新请求将使用新设置。' }) !== undefined;
   }
   async function copyDiagnostic(projectId: string) {
-    const result = await operate('get_agent_diagnostic', { projectId }, { refresh: false });
+    const result = await operate('get_project_diagnostic', { projectId }, { refresh: false });
     if (result) await copy(JSON.stringify(result, null, 2));
   }
-  async function executeAppCommand(input: AppCommand): Promise<string> {
-    if (page !== 'agent' || modal || readerUrl || busy || !snapshot) throw new Error('请关闭当前操作，然后重新执行命令。');
-    const command = validateCommand(input);
-    switch (command.action) {
-      case 'find':
-        await navigate('library'); selectedId = null; query = command.query;
-        return `已在资源库查找「${command.query}」。`;
-      case 'theme':
-        if (!await saveSettings({theme:command.theme})) throw new Error(operationError || '外观设置未保存。');
-        return preview ? '预览中的外观已切换。' : '外观设置已保存。';
-      case 'check_updates': {
-        if (preview) throw new Error('界面预览不会联网检查更新，请在桌面版中执行。');
-        if (pending.has('check_updates')) throw new Error('已有更新检查正在进行。');
-        const result = await operate('check_updates', {allowAutoDownload:false});
-        if (!result) throw new Error(operationError || '更新检查未完成。');
-        return `已检查 ${result.checked} 项，发现 ${result.updates} 项更新${result.errors ? `，有 ${result.errors} 项未能检查` : ''}。`;
-      }
-      case 'subscribe': {
-        if (isSubscribed(command.repository, snapshot.projects)) return `${command.repository} 已在资源库中。`;
-        if (preview) throw new Error('界面预览不会写入订阅，请在桌面版中执行。');
-        const project = await operate('add_project', {input:{repository:command.repository,channel:'stable',preference:'auto',managementMode:'software'}}, {key:`github-add:${command.repository.toLowerCase()}`});
-        if (!project) throw new Error(operationError || '没有添加订阅，请稍后重试。');
-        return `已将 ${project.owner}/${project.repo} 加入资源库。`;
-      }
-    }
-  }
-  async function getIntegration(): Promise<AgentIntegration | null> { return preview ? null : dispatch('get_agent_integration', {}); }
   async function addGithubRepository(repository: GithubRepository): Promise<boolean> {
     if (preview) { previewNotice(); return false; }
     if (repository.private) { notify('私有仓库暂不加入更新列表。', 'warning'); return false; }
@@ -606,7 +578,7 @@
     if (result) { importContents = ''; modal = null; notify(`已导入 ${result.imported} 项订阅、${result.notesImported} 条备注，跳过 ${result.skipped} 项重复订阅。`); }
   }
   async function removeProject(project: Project) { const result = await operate('remove_project', { id: project.id }, { success: '已取消订阅，下载文件和已安装软件保持不变。' }); if (result !== undefined) { modal = null; if (selectedId === project.id) selectedId = null; } }
-  async function hotkeys(event: KeyboardEvent) { if (readerUrl || event.defaultPrevented || modal || document.querySelector('dialog[open]')) return; if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && snapshot) { event.preventDefault(); if (page === 'trainers') { document.querySelector<HTMLInputElement>('.trainer-toolbar input')?.focus(); return; } const githubSearch = page === 'github' ? document.querySelector<HTMLInputElement>('#github-search') : null; if (githubSearch) { githubSearch.focus(); return; } if (!['library', 'updates', 'downloads'].includes(page)) navigate('library'); await tick(); searchInput?.focus(); } if (event.key === 'Escape') selectedId = null; }
+  async function hotkeys(event: KeyboardEvent) { if (readerUrl || event.defaultPrevented || modal || document.querySelector('dialog[open]')) return; if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && snapshot) { event.preventDefault(); if (page === 'agent') { document.querySelector<HTMLTextAreaElement>('#main-content .local-work:not([hidden]) #local-command, #main-content .assistant-bottom:not([hidden]) #ask-releasehub')?.focus(); return; } if (page === 'trainers') { document.querySelector<HTMLInputElement>('.trainer-toolbar input')?.focus(); return; } const githubSearch = page === 'github' ? document.querySelector<HTMLInputElement>('#github-search') : null; if (githubSearch) { githubSearch.focus(); return; } if (!['library', 'updates', 'downloads'].includes(page)) navigate('library'); await tick(); searchInput?.focus(); } if (event.key === 'Escape') selectedId = null; }
 </script>
 
 <svelte:window onkeydown={hotkeys} />
@@ -617,14 +589,14 @@
   <main class="startup-shell"><div class="startup-brand"><BrandMark size={40} /><strong>ReleaseHub</strong></div><section class="startup-card" aria-live="polite">{#if loading}<span class="startup-icon"><Icon name="loader" class="spinning" size={30} /></span><h1>正在打开工作空间</h1><div class="skeleton-lines"><span></span><span></span><span></span></div>{:else}<span class="startup-icon"><Icon name="disconnected" size={29} /></span><h1>请在桌面程序中继续</h1><p class="startup-error">{startupError || '桌面服务未连接，请重新打开应用。'}</p><button class="button secondary" onclick={() => void initialize()}><Icon name="refresh" size={16} />重新连接桌面服务</button>{#if import.meta.env.DEV && !desktopAvailable()}<div class="preview-gate"><span class="status-badge warning">开发环境 · 示例数据</span><button class="button primary" onclick={() => void enterPreview()}>进入界面预览<Icon name="arrowRight" size={16} /></button></div>{/if}{/if}</section></main>
 {:else}
   <div class="app-shell"><Sidebar {page} {snapshot} {preview} {busy} onnavigate={navigate} onassistantsettings={showAssistantSettings} ondata={() => void operate('open_data_directory', {}, { refresh: false })} onreorder={(navigationOrder: WorkspacePage[]) => saveSettings({ navigationOrder })} />
-    <div class="workspace"><TitleBar title={pageLabels[page]} searchable={page !== 'trainers'} bind:query bind:inputElement={searchInput} {busy} {refreshing} onsearch={() => { if (!['library', 'updates', 'downloads'].includes(page)) page = 'library'; }} onrefresh={() => void refreshView()} onerror={reportError} />
+    <div class="workspace"><TitleBar title={pageLabels[page]} searchable={page !== 'trainers' && page !== 'agent'} bind:query bind:inputElement={searchInput} {busy} {refreshing} onsearch={() => { if (!['library', 'updates', 'downloads'].includes(page)) page = 'library'; }} onrefresh={() => void refreshView()} onerror={reportError} />
       {#if preview}<div class="preview-banner"><Icon name="monitor" size={15} /><strong>界面预览</strong><span>示例版本、账号与状态</span><button onclick={exitPreview}>退出预览<Icon name="close" size={13} /></button></div>{/if}
       {#if operationError}<div class="operation-error" role="alert"><Icon name="alert" size={17} /><span>{operationError}</span><button class="icon-button" aria-label="收起错误提示" onclick={() => operationError = ''}><Icon name="close" size={16} /></button></div>{/if}
       <div class="workspace-content" class:with-details={showingDetails}>{#if visitedLocal.has('home') || page === 'home'}<main class="page-content" id={page === 'home' ? 'main-content' : undefined} hidden={page !== 'home'}><Home {snapshot} {busy} {selectedId} {preview} active={page === 'home'} oninstall={showInstall} onopen={(url) => void openUrl(url)} onGithubAdd={addGithubRepository} onnotice={notify} onGithubLogin={() => void navigate('github')} onpage={navigate} onselect={chooseProject} onadd={showAdd} oncheck={(ids) => void checkUpdates(ids)} ondownload={(project) => void downloadProject(project)} oninterval={saveInterval} /></main>{/if}
-      {#if page === 'agent' || page === 'settings'}<main class="page-content" id="main-content">
-        {#if page === 'agent'}<Connections onexecute={executeAppCommand} settings={snapshot.settings} runtime={snapshot.runtime} {busy} {preview} onsave={(changes) => void saveSettings(changes)} onintegration={getIntegration} oncopy={(text) => void copy(text)} />
-        {:else if page === 'settings'}<SettingsPage settings={snapshot.settings} runtime={snapshot.runtime} {busy} {preview} onsave={saveSettings} onproxy={saveProxy} onproxytest={(proxy, password) => dispatch('test_proxy', { proxy, ...(password === undefined ? {} : { password }) })} onintegration={getIntegration} ongithub={() => navigate('github')} ondata={() => void operate('open_data_directory', {}, { refresh: false })} onexport={() => void exportFile()} onimport={() => void importFile()} ontextimport={() => { importContents = ''; openDialog({ kind: 'import' }); }} oncopyexport={() => void copyExport()} oncopy={(text) => void copy(text)} onopen={(url) => void openUrl(url)} />{/if}
-      </main>{/if}
+       {#if visitedLocal.has('agent') || page === 'agent'}<main class="page-content assistant-page" id={page === 'agent' ? 'main-content' : undefined} hidden={page !== 'agent'}><Agent {preview} active={page === 'agent' && !modal && !readerUrl} /></main>{/if}
+       {#if page === 'settings'}<main class="page-content" id="main-content">
+         <SettingsPage settings={snapshot.settings} runtime={snapshot.runtime} {busy} {preview} onsave={saveSettings} onproxy={saveProxy} onproxytest={(proxy, password) => dispatch('test_proxy', { proxy, ...(password === undefined ? {} : { password }) })} ongithub={() => navigate('github')} ondata={() => void operate('open_data_directory', {}, { refresh: false })} onexport={() => void exportFile()} onimport={() => void importFile()} ontextimport={() => { importContents = ''; openDialog({ kind: 'import' }); }} oncopyexport={() => void copyExport()} onopen={(url) => void openUrl(url)} />
+       </main>{/if}
       {#each ['library', 'updates'] as localPage}
          {#if visitedLocal.has(localPage as Page) || page === localPage}<main class="page-content" id={page === localPage ? 'main-content' : undefined} hidden={page !== localPage}><Library projects={snapshot.projects} readTags={snapshot.readUpdateTags} onMarkRead={markUpdatesRead} onToggleUpdates={toggleUpdates} notes={snapshot.repositoryNotes} sort={snapshot.settings.librarySort ?? 'added'} onsort={(librarySort) => void saveSettings({ librarySort })} softwareOrder={snapshot.settings.librarySoftwareOrder} filesOrder={snapshot.settings.libraryFilesOrder} onreorder={saveLibraryOrder} onlocal={addLocal} onCopyRepository={copyRepository} allowDrop={!modal && !readerUrl && !showingDetails} onsettings={project => openDialog({ kind: 'settings', project })} layout={snapshot.settings.libraryLayout ?? 'three'} onlayout={(libraryLayout) => void saveSettings({ libraryLayout })} onnote={showNote} updatesOnly={localPage === 'updates'} active={page === localPage} {query} {selectedId} {busy} onadd={showAdd} onselect={chooseProject} oncheck={(ids) => void checkUpdates(ids)} ondownload={(project) => void downloadProject(project)} onbatchdownload={(projects) => void batchDownload(projects)} onOpen={(project) => void runProject(project)} onFiles={showProjectFiles} onBackup={showProjectBackup} onRepository={(project) => void openUrl(`https://github.com/${project.owner}/${project.repo}`)} /></main>{/if}
        {/each}

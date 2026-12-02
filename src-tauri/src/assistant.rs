@@ -1,4 +1,5 @@
-//! Outbound text assistance and translation, independent of the external Agent interface.
+//! Outbound model transport shared by reading, translation and the assistant workspace.
+pub(crate) mod workspace;
 use crate::{proxy::ProxyState, secrets::SecretStore};
 use reqwest::{header, redirect::Policy, Client, StatusCode};
 use rusqlite::{params, Connection as SqlConnection, OptionalExtension};
@@ -465,11 +466,16 @@ impl Assistant {
             if credential.as_deref().is_some_and(|value| !value.is_empty()) {
                 return Err("请先填写 AI 服务地址和模型。".into());
             }
+            self.secrets.set_local_blob(workspace::PERMISSION_RECORD, None)?;
             self.secrets.set_local_blob(RECORD, None)?;
             return Ok(PublicConfig::default());
         }
         let mut connection = Connection::parse(&endpoint, &model)?;
         connection.credential = self.credential_for(&connection.endpoint, credential)?;
+        // A previous automatic-execution grant never returns when switching back to an old model.
+        if self.load().ok().flatten().is_none_or(|previous| !workspace::same_binding(&previous, &connection)) {
+            self.secrets.set_local_blob(workspace::PERMISSION_RECORD, None)?;
+        }
         let public = connection.public();
         let record = StoredConfig {
             version: CONFIG_VERSION,
@@ -1736,7 +1742,7 @@ mod tests {
     // Real vault tests have distinct targets, but concurrent fixture writes/deletes can
     // interfere in the shared Windows Credential Manager test environment.
     #[cfg(windows)]
-    static VAULT_TEST_LOCK: Mutex<()> = Mutex::const_new(());
+    pub(super) static VAULT_TEST_LOCK: Mutex<()> = Mutex::const_new(());
 
     #[cfg(windows)]
     struct LocalSettings(SecretStore);
@@ -1745,6 +1751,7 @@ mod tests {
     impl Drop for LocalSettings {
         fn drop(&mut self) {
             let _ = self.0.set_local_blob(RECORD, None);
+            let _ = self.0.set_local_blob(workspace::PERMISSION_RECORD, None);
         }
     }
 

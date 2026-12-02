@@ -2,7 +2,7 @@
 
 **把分散的 GitHub 软件和发行文件放在一起。** 面向 Windows 10/11 x64，集中管理发行版、Stars 分类、项目备注和首页动态，通过 MCP 把软件资料交给你使用的 AI 平台。
 
-[下载发布版本](<https://github.com/huai-bot/releasehub/releases>) · [便携使用说明](<docs/PORTABLE.txt>) · [连接 Agent](<docs/AGENT_GUIDE.md>) · [安全说明](<SECURITY.md>)
+[下载发布版本](<https://github.com/huai-bot/releasehub/releases>) · [便携使用说明](<docs/PORTABLE.txt>) · [AI 助手](<docs/AGENT_GUIDE.md>) · [安全说明](<SECURITY.md>)
 
 ## 开始使用
 
@@ -66,7 +66,7 @@ EXE/MSI 点击即打开作者安装向导，无需先选择目录或勾选确认
 
 先点 **测试连接**，再点 **保存代理设置**。连接正常时显示绿色结果；GitHub 未登录查询额度用完时，另用黄色提示额度和预计恢复时间，不再把它误报为代理故障。账号密码错误或访问被拒绝仍会明确报错。
 
-新设置用于后续请求；进行中的下载可取消后重新下载。本机 AI 连接始终直连。官网动态使用独立 WebView2，会在代理变更后重建连接；带账号密码的手动代理请改用系统代理或无密码的本机转发端口。
+新设置用于后续请求；进行中的下载可取消后重新下载。本机模型地址不使用代理。官网动态使用独立 WebView2，会在代理变更后重建连接；带账号密码的手动代理请改用系统代理或无密码的本机转发端口。
 
 ## GitHub 管理与首页动态
 
@@ -94,26 +94,23 @@ EXE/MSI 点击即打开作者安装向导，无需先选择目录或勾选确认
 - 在内嵌的 GitHub 原文页，点工具栏 **翻译正文**，在同一窗口看译文，再点 **返回原文**。较长原页按提示截取正文。
 - 在助手中输入问题。默认只发送问题；需要模型阅读资料时，勾选 **附上当前正文**，或先选择文字再打开助手，勾选 **附上所选文字**。使用云端模型时，所提交文字会发往你配置的服务。
 
-## 在应用内执行命令
+## AI 助手
 
-进入 **AI 连接 → 应用内命令**。输入「订阅 huai-bot/releasehub」或「把追新切换为深色」，点击 **预览命令**，核对仓库、主题或关键词后再点 **执行命令**。支持检查全部更新、查找资源、订阅 GitHub 仓库和切换外观。快捷命令无需连接模型；用自己的话生成建议使用「翻译设置」中的模型。这里与下方的外部软件资料连接独立。
+点击侧栏 **AI 助手 → 模型设置**，填入 OpenAI 兼容服务地址、模型名称和所需密钥。连接后可以直接提问，例如「Kazumi 的本机版本是多少？」或「检查全部更新，不下载」。助手会在对话里显示真实操作结果。
 
-## 连接外部 AI 工具
+| 权限 | 行为 |
+| --- | --- |
+| 仅查询 | 查询已保存的版本、发行附件与下载状态。 |
+| 操作前确认（默认） | 检查更新、订阅公开仓库、按版本标记已读或加入官方下载队列前，先让你核对。 |
+| 完全权限 | 已支持且信息齐全的操作直接执行；只在缺少目标或参数时提问。更换模型连接后恢复默认。 |
 
-1. 点击左侧 **AI 连接**，开启 **开启软件资料连接**。
-2. 选择平台，复制配置到客户端的 MCP 设置。其他平台选择 **通用 JSON**。
-3. 保持追新运行，重新打开 AI 会话，让它查询软件、版本、源码、安装位置和下载错误。
-4. 需要单独处理某款软件时，在软件详情点击 **复制资料给 AI**，再把内容粘贴给 Agent。
-
-**追新提供软件资料，外部 Agent 平台执行检查、编译、安装和修复。** 资料包含保存时间，以及版本未知、安装位置待识别等状态，方便 Agent 决定下一步。
-
-随包的 `tools/releasehub-mcp.exe` 同时提供 `--cli` 查询方式，支持 `status`、`list`、`show`、`releases`、`source`、`downloads`、`diagnose`、`environment`、`snapshot` 和 `schema`，可输出 JSON。配置与完整用法见 [AI 连接指南](<docs/AGENT_GUIDE.md>)。
+完全权限下可一次开启 **自动本机诊断**，让助手读取 Windows、PowerShell 版本和系统盘空间。手动操作可进入 **AI 助手 → 本机操作**，直接运行自己输入的 PowerShell、运行本机 `.ps1` 或打开 `.exe` / `.msi` 安装向导。可选择文件或粘贴完整路径，无需模型或额外的追新确认。旧版 MCP/CLI 和外部 Agent 任务入口已移除。见 [AI 助手使用说明](<docs/AGENT_GUIDE.md>)。
 
 ## 便携与迁移
 
 - 便携包中的 `portable.flag` 使数据库、下载、受管版本和主界面浏览数据保存在旁边的 `data/` 中。
 - 移动前从托盘菜单选择 **退出**，再复制整个文件夹。只分享订阅与备注时使用 **设置 → 导出订阅与备注**。
-- GitHub 授权、代理密码和 AI 连接凭据保存在本机；GitHub 页面缓存和官网动态会话也留在本机账户目录。换电脑后重新连接账号和代理。
+- GitHub 授权、代理密码和 模型连接和助手权限保存在本机；GitHub 页面缓存和官网动态会话也留在本机账户目录。换电脑后重新连接账号和代理。
 - 分发给他人使用发布页中的原始 ZIP。
 
 ### 已适配的软件示例
@@ -138,9 +135,7 @@ pnpm exec vitest run --config tests/github-feed.config.ts
 pnpm exec vitest run --config tests/preferences-ui.config.ts
 pnpm exec vitest run --config src/lib/feed/ui.config.ts
 pnpm build
-New-Item -ItemType Directory -Force src-tauri/tools | Out-Null
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
-cargo build --locked --manifest-path src-tauri/Cargo.toml --bin releasehub-mcp
 pnpm desktop
 ```
 

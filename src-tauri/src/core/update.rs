@@ -13,7 +13,7 @@ pub(super) fn linked(meta: &fs::Metadata) -> bool {
     #[cfg(not(windows))] { value }
 }
 /// Reject links at every lexical ancestor, not merely the canonical leaf.
-fn safe_existing(path: &Path, directory: bool) -> Result<PathBuf, String> {
+pub(super) fn safe_existing(path: &Path, directory: bool) -> Result<PathBuf, String> {
     if !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir | Component::CurDir)) {
         return Err("必须选择完整的本地路径，不能包含相对跳转".into());
     }

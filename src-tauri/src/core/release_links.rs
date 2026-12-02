@@ -123,6 +123,10 @@ fn release_listing(release: &Value, owner: &str, repo: &str) -> Result<Value, St
 
 pub(crate) fn is_release_link(url: &Url) -> bool { ReleaseLink::from_url(url).is_some() }
 
+pub(super) fn is_official_attachment(address: &str, owner: &str, repo: &str, tag: &str, filename: &str) -> bool {
+    ReleaseLink::from_address(address).is_some_and(|link| link.names_release(owner, repo, tag) && link.file == filename)
+}
+
 struct ResolvedReleaseAsset {
     repository: String,
     page_url: Url,

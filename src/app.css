@@ -150,6 +150,7 @@ code, .mono, kbd { font-family: "Cascadia Code", Consolas, "Microsoft YaHei", mo
 .page-content { padding: 26px 28px 30px; flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
 .page-content.github-workspace { display: flex; flex-direction: column; overflow: hidden; }
 .page-content.github-workspace[hidden] { display: none; }
+.page-content.assistant-page { padding-bottom: 23px; }
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; padding-bottom: 0; border-bottom: 0; }
 .eyebrow { display: none; }
 .page-heading h1 { font-size: 24px; font-weight: 700; letter-spacing: -.4px; line-height: 1.35; }

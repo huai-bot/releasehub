@@ -15,19 +15,12 @@ foreach ($path in @($zip, $sourceZip, $portable, $sourceStage)) {
     if (Test-Path -LiteralPath $path) { throw "Output already exists; choose a fresh output directory: $path" }
 }
 $exe = Join-Path $root 'src-tauri/target/release/releasehub.exe'
-$mcp = Join-Path $root 'src-tauri/target/release/releasehub-mcp.exe'
-foreach ($path in @($exe, $mcp)) {
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw 'Build release binaries with tauri/custom-protocol before packaging.' }
-}
-New-Item -ItemType Directory -Path $portable, (Join-Path $portable 'tools'), (Join-Path $portable 'integrations'), $sourceStage -Force | Out-Null
+if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Build ReleaseHub with tauri/custom-protocol before packaging.' }
+New-Item -ItemType Directory -Path $portable, $sourceStage -Force | Out-Null
 # Explicit public-file allowlist. A data directory is never copied into the package.
 Copy-Item -LiteralPath $exe -Destination (Join-Path $portable 'ReleaseHub.exe')
-Copy-Item -LiteralPath $mcp -Destination (Join-Path $portable 'tools/releasehub-mcp.exe')
 Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $portable
 Copy-Item -LiteralPath (Join-Path $root 'docs/PORTABLE.txt') -Destination (Join-Path $portable 'README.txt')
-# README.txt contains the current portable instructions; do not bundle an older round's guide.
-Copy-Item -LiteralPath (Join-Path $root 'integrations/releasehub-agent.ps1') -Destination (Join-Path $portable 'integrations')
-Copy-Item -LiteralPath (Join-Path $root 'docs/AGENT_GUIDE.md') -Destination (Join-Path $portable 'integrations/AGENT_GUIDE.md')
 [IO.File]::WriteAllText((Join-Path $portable 'portable.flag'), 'ReleaseHub portable test mode', [Text.UTF8Encoding]::new($false))
 Compress-Archive -LiteralPath $portable -DestinationPath $zip -CompressionLevel Optimal
 # Git's non-ignored source inventory excludes build output, user data and local dependencies.

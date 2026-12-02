@@ -3,6 +3,7 @@ import type { MachineEngine } from './types';
 
 export const languages = ['简体中文', '繁體中文', 'English', '日本語', '한국어'] as const;
 export const settingsEvent = 'releasehub:assistant-settings';
+export const modelChangedEvent = 'releasehub:assistant-model-changed';
 export interface ModelConfig { endpoint: string; model: string; credentialConfigured: boolean }
 export const emptyModel: ModelConfig = { endpoint: '', model: '', credentialConfigured: false };
 

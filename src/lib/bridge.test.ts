@@ -19,7 +19,7 @@ describe('single desktop command', () => {
     await dispatch('cancel_download', { id: 'download-1' });
     expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith('dispatch', { action: 'cancel_download', payload: { id: 'download-1' } });
   });
-  it('preserves the shared payload shapes for project, settings and build operations', async () => {
+  it('preserves the shared payload shapes for projects, settings and assistant approval', async () => {
     mocks.invoke.mockResolvedValue(null);
     const input = { repository: 'owner/repo', channel: 'stable', preference: 'portable' } as const;
     await dispatch('add_project', { input });
@@ -28,7 +28,8 @@ describe('single desktop command', () => {
     await dispatch('check_updates', { projectIds: ['project-1'], allowAutoDownload: true });
     await dispatch('download_asset', { projectId: 'project-1', assetId: 123 });
     await dispatch('mark_installed', { projectId: 'project-1', version: 'v1.2.3', path: 'C:\\Apps\\example' });
-    await dispatch('create_build_task', { projectId: 'project-1', sourceRef: 'main', instructions: 'Build Windows x64' });
+    const request = { step: 'resolve', id: 'proposal-1', approved: true } as const;
+    await dispatch('assistant_workspace_step', { request });
     expect(mocks.invoke.mock.calls).toEqual([
       ['dispatch', { action: 'add_project', payload: { input } }],
       ['dispatch', { action: 'update_project', payload: { id: 'project-1', changes: { selectedAssetId: 123 } } }],
@@ -36,7 +37,7 @@ describe('single desktop command', () => {
       ['dispatch', { action: 'check_updates', payload: { projectIds: ['project-1'], allowAutoDownload: true } }],
       ['dispatch', { action: 'download_asset', payload: { projectId: 'project-1', assetId: 123 } }],
       ['dispatch', { action: 'mark_installed', payload: { projectId: 'project-1', version: 'v1.2.3', path: 'C:\\Apps\\example' } }],
-      ['dispatch', { action: 'create_build_task', payload: { projectId: 'project-1', sourceRef: 'main', instructions: 'Build Windows x64' } }],
+      ['dispatch', { action: 'assistant_workspace_step', payload: { request } }],
     ]);
   });
   it('reads managed versions without inventing an active version or directory', async () => {
@@ -121,7 +122,7 @@ describe('download progress subscriptions', () => {
     expect(current.downloads[0].receivedBytes).toBe(100);
     expect(current.projects).toBe(initial.projects);
     expect(current.settings).toBe(initial.settings);
-    expect(current.buildTasks).toBe(initial.buildTasks);
+    expect(current.repositoryNotes).toBe(initial.repositoryNotes);
     expect(current.runtime).toBe(initial.runtime);
     release();
   });

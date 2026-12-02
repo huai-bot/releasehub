@@ -1,4 +1,4 @@
-import type { AgentIntegration, GithubActivityPage, GithubListRepositoryPage, GithubRepository, GithubRepositoryDetail, GithubRepositoryPage, GithubRepositoryTab, GithubStatus, GithubUserList, RepositoryNote } from './types';
+import type { GithubActivityPage, GithubListRepositoryPage, GithubRepository, GithubRepositoryDetail, GithubRepositoryPage, GithubRepositoryTab, GithubStatus, GithubUserList, RepositoryNote } from './types';
 import { filterGithubPage, GITHUB_DEVICE_URL } from './github';
 
 export type GithubPreviewScenario = 'connected' | 'anonymous' | 'waiting' | 'unavailable' | 'empty' | 'error';
@@ -83,19 +83,4 @@ export function createPreviewRepositoryNotes(): RepositoryNote[] {
 
 export function createPreviewRepositoryLists(repository: string): string[] {
   return repository === 'Lake1059/FFmpegFreeUI' ? ['demo-tools', 'demo-media'] : repository === 'releasehub-demo/release-desk' ? ['demo-tools'] : [];
-}
-
-export function createPreviewAgentIntegration(): AgentIntegration {
-  const command = 'C:\\Example\\ReleaseHub\\tools\\releasehub-mcp.exe';
-  const args = ['--data-dir', 'C:\\Example\\ReleaseHub\\data'];
-  return {
-    command, args, readOnly: true,
-    claudeConfig: JSON.stringify({ mcpServers: { releasehub: { command, args } } }, null, 2),
-    codexConfig: `[mcp_servers.releasehub]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}`,
-    genericConfig: JSON.stringify({ command, args }, null, 2),
-    cursorConfig: JSON.stringify({ mcpServers: { releasehub: { command, args } } }, null, 2),
-    vscodeConfig: JSON.stringify({ servers: { releasehub: { type: 'stdio', command, args } } }, null, 2),
-    cliCommand: `& '${command}' --data-dir '${args[1]}' --cli`,
-    tools: [{ name: 'repository_notes', description: '查看仓库的本地备注' }],
-  };
 }
